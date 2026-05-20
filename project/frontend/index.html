@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Pi-Sense AI Video Intelligence</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside class="sidebar">
+        <div class="brand">Pi-Sense</div>
+        <nav class="menu">
+          <button class="menu-btn active" data-view="upload">Upload Video</button>
+          <button class="menu-btn" data-view="query">Query Results</button>
+        </nav>
+      </aside>
+
+      <main class="main-panel">
+        <header class="topbar">
+          <h1>AI Video Intelligence System</h1>
+          <div class="status-pill" id="statusPill">Idle</div>
+        </header>
+
+        <section class="view" id="uploadView">
+          <div class="card upload-card">
+            <h2>Upload CCTV Video</h2>
+            <p class="subtext">Drag and drop a video or use the file picker.</p>
+
+            <div class="dropzone" id="dropzone">
+              <input type="file" id="videoInput" accept="video/*" hidden />
+              <p id="dropzoneText">Drop video here or click to browse</p>
+              <button id="browseBtn" class="secondary-btn">Choose Video</button>
+            </div>
+
+            <video id="preview" controls class="preview hidden"></video>
+
+            <div class="actions-row">
+              <button id="processBtn" class="primary-btn" disabled>Process Video</button>
+              <div class="loader hidden" id="loader"></div>
+            </div>
+
+            <div class="progress-box" id="progressBox"></div>
+          </div>
+
+          <div class="card result-card">
+            <h2>Results</h2>
+            <div class="metrics-grid">
+              <div class="metric">
+                <span class="label">Detected Objects</span>
+                <span class="value" id="objectsValue">-</span>
+              </div>
+              <div class="metric">
+                <span class="label">Faces Count</span>
+                <span class="value" id="facesValue">-</span>
+              </div>
+              <div class="metric">
+                <span class="label">License Plates</span>
+                <span class="value" id="platesValue">-</span>
+              </div>
+              <div class="metric">
+                <span class="label">Tampering</span>
+                <span class="value" id="tamperValue">-</span>
+              </div>
+            </div>
+
+            <h3>Summary</h3>
+            <p id="summaryText" class="summary-box">No analysis yet.</p>
+
+            <h3>Structured JSON</h3>
+            <pre id="jsonOutput" class="json-output">{}</pre>
+          </div>
+        </section>
+
+        <section class="view hidden" id="queryView">
+          <div class="card query-card">
+            <h2>Query Processed Results</h2>
+            <div class="chat-input-row">
+              <input id="queryInput" type="text" placeholder="Ask a question, e.g. Was there any car and person together?" />
+              <button id="queryBtn" class="primary-btn">Ask</button>
+            </div>
+            <div id="queryResponses" class="chat-thread"></div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <script src="script.js"></script>
+  </body>
+</html>
