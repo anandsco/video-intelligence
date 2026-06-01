@@ -1,185 +1,1323 @@
-// Frontend orchestration for upload, polling, rendering, and NL query.
+// Scoriant Video Surveillance Dashboard Orchestration Script
+// Standalone Widescreen Mockup - Boots Empty, Activates fully via local Upload Input
 
-const API_BASE = "http://127.0.0.1:5001";
-let selectedFile = null;
-let activeRunId = null;
+// ==========================================
+// Videos Database (Starts empty as requested)
+// ==========================================
+const VIDEOS_DATABASE = {};
 
-const dropzone = document.getElementById("dropzone");
-const videoInput = document.getElementById("videoInput");
-const browseBtn = document.getElementById("browseBtn");
-const processBtn = document.getElementById("processBtn");
-const preview = document.getElementById("preview");
-const progressBox = document.getElementById("progressBox");
-const statusPill = document.getElementById("statusPill");
-const loader = document.getElementById("loader");
+// Default template configs used to populate uploaded files dynamically
+const MOCK_TEMPLATE_CONFIGS = {
+  "video_1": {
+    filename: "Video_1.mp4",
+    breadcrumb: "Blackout detection Demo / Video_1.mp4",
+    startsAt: "21/08/24, 15:14:09",
+    durationSec: 53,
+    bannerStart: "21/08/24 15:14:09",
+    timelineStart: "15:14:09",
+    timelineEnd: "15:15:02",
+    timelineStartSec: 54849, // 15:14:09 in absolute seconds
+    timelineEndSec: 54902,   // 15:15:02 in absolute seconds
+    isDemo: true,
+    metrics: {
+      length: "0:00:53",
+      detected: "0:00:16",
+      missing: "0:00:37",
+      missingPct: "69.81%",
+      suspicious: 7
+    },
+    chunks: [
+      { start: "15:14:09", end: "15:14:15", duration: "0:00:06s", startSec: 0, endSec: 6 },
+      { start: "15:14:17", end: "15:14:20", duration: "0:00:03s", startSec: 8, endSec: 11 },
+      { start: "15:14:22", end: "15:14:24", duration: "0:00:02s", startSec: 13, endSec: 15 },
+      { start: "15:14:27", end: "15:14:33", duration: "0:00:06s", startSec: 18, endSec: 24 },
+      { start: "15:14:38", end: "15:14:41", duration: "0:00:03s", startSec: 29, endSec: 32 },
+      { start: "15:14:43", end: "15:14:49", duration: "0:00:06s", startSec: 34, endSec: 40 },
+      { start: "15:14:51", end: "15:15:02", duration: "0:00:11s", startSec: 42, endSec: 53 }
+    ],
+    anomalies: {
+      timeJumps: [
+        { startPct: 0, widthPct: 11.3, startSec: 0, endSec: 6 },   
+        { startPct: 15, widthPct: 5.7, startSec: 8, endSec: 11 },  
+        { startPct: 24.5, widthPct: 3.8, startSec: 13, endSec: 15 },   
+        { startPct: 33.9, widthPct: 11.3, startSec: 18, endSec: 24 },   
+        { startPct: 54.7, widthPct: 5.7, startSec: 29, endSec: 32 },
+        { startPct: 64.1, widthPct: 11.3, startSec: 34, endSec: 40 },
+        { startPct: 79.2, widthPct: 20.8, startSec: 42, endSec: 53 }
+      ],
+      brightnessSpikes: [
+        { startPct: 13, widthPct: 2 },
+        { startPct: 22, widthPct: 2 },
+        { startPct: 30, widthPct: 4 },
+        { startPct: 50, widthPct: 4 },
+        { startPct: 62, widthPct: 2 },
+        { startPct: 77, widthPct: 2 }
+      ]
+    },
+    objects: [
+      { name: "Person-1", time: "15:14:12", sec: 3, type: "person" },
+      { name: "Person-1", time: "15:14:14", sec: 5, type: "person" },
+      { name: "Person-2", time: "15:14:28", sec: 19, type: "person" },
+      { name: "Person-3", time: "15:14:31", sec: 22, type: "person" },
+      { name: "Satchel Bounding", time: "15:14:45", sec: 36, type: "satchel" }
+    ],
+    hudLabel: "SUSPECT_WEAPON DETECTED"
+  }
+};
 
-const objectsValue = document.getElementById("objectsValue");
-const facesValue = document.getElementById("facesValue");
-const platesValue = document.getElementById("platesValue");
-const tamperValue = document.getElementById("tamperValue");
-const summaryText = document.getElementById("summaryText");
-const jsonOutput = document.getElementById("jsonOutput");
+// ==========================================
+// UI Elements & State
+// ==========================================
+let activeVideoId = null;
+let isPlaying = false;
+let currentTime = 0; 
+let playbackRate = 1.0;
+let animationFrameId = null;
+let activeTab = "integrity"; // "integrity" or "objects"
+let selectedTagHUD = null; // Toggled via Media Tags card clicks
 
-const queryInput = document.getElementById("queryInput");
-const queryBtn = document.getElementById("queryBtn");
-const queryResponses = document.getElementById("queryResponses");
+// DOM Cache
+const dom = {
+  activeBreadcrumb: document.getElementById("activeBreadcrumb"),
+  filesList: document.getElementById("filesList"),
+  bannerStartTimestamp: document.getElementById("bannerStartTimestamp"),
+  
+  // File inputs
+  realVideoInput: document.getElementById("realVideoInput"),
+  plusBtn: document.querySelector(".plus-btn"),
+  realVideoElement: document.getElementById("realVideoElement"),
+  
+  // Metrics
+  integritySummaryCard: document.getElementById("integritySummaryCard"),
+  objectSummaryCard: document.getElementById("objectSummaryCard"),
+  valVideoLength: document.getElementById("valVideoLength"),
+  valDetectedLength: document.getElementById("valDetectedLength"),
+  valMissingLength: document.getElementById("valMissingLength"),
+  valContentMissing: document.getElementById("valContentMissing"),
+  valSuspiciousCount: document.getElementById("valSuspiciousCount"),
+  
+  // Player Controls
+  canvas: document.getElementById("mockVideoCanvas"),
+  scrubber: document.getElementById("videoScrubber"),
+  scrubProgressBar: document.getElementById("scrubProgressBar"),
+  playPauseBtn: document.getElementById("playPauseBtn"),
+  playIcon: document.getElementById("playIcon"),
+  pauseIcon: document.getElementById("pauseIcon"),
+  playbackStatusText: document.getElementById("playbackStatusText"),
+  timeCounter: document.getElementById("timeCounter"),
+  playbackRateSlider: document.getElementById("playbackRateSlider"),
+  rateValueDisplay: document.getElementById("rateValueDisplay"),
+  snapshotBtn: document.getElementById("snapshotBtn"),
+  fullscreenBtn: document.getElementById("fullscreenBtn"),
+  hudStatus: document.getElementById("hudStatus"),
+  
+  // Right Column List Components
+  rightPanelTitle: document.querySelector(".missing-chunks-panel h2"),
+  suspiciousAlertBox: document.getElementById("suspiciousAlertBox"),
+  alertBoxText: document.getElementById("alertBoxText"),
+  selectAllChunksLabel: document.querySelector(".chunks-selection-row .label-text"),
+  chunksList: document.getElementById("chunksList"),
+  
+  // Timelines
+  trackStartTime: document.getElementById("trackStartTime"),
+  trackEndTime: document.getElementById("trackEndTime"),
+  timeJumpsTrack: document.getElementById("timeJumpsTrack"),
+  brightnessTrack: document.getElementById("brightnessTrack"),
+  timelinePlayhead: document.getElementById("timelinePlayhead"),
+  
+  // Checkbox triggers
+  selectAllFiles: document.getElementById("selectAllFiles"),
+  selectAllChunks: document.getElementById("selectAllChunks"),
+  
+  // Theme Toggle
+  themeToggleBtn: document.getElementById("themeToggleBtn"),
+  
+  // Tabs
+  tabIntegrityCheck: document.getElementById("tabIntegrityCheck"),
+  tabAnalyseObjects: document.getElementById("tabAnalyseObjects")
+};
 
-// Sidebar view switching.
-document.querySelectorAll(".menu-btn").forEach((btn) => {
-  btn.addEventListener("click", () => {
-    document.querySelectorAll(".menu-btn").forEach((x) => x.classList.remove("active"));
-    btn.classList.add("active");
-    const view = btn.dataset.view;
-    document.getElementById("uploadView").classList.toggle("hidden", view !== "upload");
-    document.getElementById("queryView").classList.toggle("hidden", view !== "query");
+const ctx = dom.canvas.getContext("2d");
+
+// ==========================================
+// Initialization
+// ==========================================
+document.addEventListener("DOMContentLoaded", () => {
+  renderFilesList();
+  setupInitialStandbyState();
+  setupEventListeners();
+  startCanvasLoop();
+});
+
+function setupInitialStandbyState() {
+  dom.activeBreadcrumb.textContent = "Waiting for surveillance feed...";
+  dom.bannerStartTimestamp.textContent = "STANDBY MODE";
+  
+  // Metrics Reset based on active tab selection
+  if (activeTab === "integrity") {
+    dom.integritySummaryCard.classList.remove("hidden");
+    dom.objectSummaryCard.classList.add("hidden");
+    dom.valVideoLength.textContent = "-";
+    dom.valDetectedLength.textContent = "-";
+    dom.valMissingLength.textContent = "-";
+    dom.valContentMissing.textContent = "-";
+    dom.valSuspiciousCount.textContent = "-";
+    
+    dom.rightPanelTitle.textContent = "Missing Chunks";
+    dom.suspiciousAlertBox.classList.remove("hidden");
+    document.querySelector(".chunks-selection-row").classList.remove("hidden");
+    dom.suspiciousAlertBox.className = "alert-box-red";
+    dom.alertBoxText.textContent = "No active video streams loaded.";
+    dom.chunksList.innerHTML = `<div class="empty-state-text" style="color: var(--text-muted); font-size: 12px; padding: 20px; text-align: center;">Click the [+] button in Project Files to load a video.</div>`;
+  } else {
+    dom.integritySummaryCard.classList.add("hidden");
+    dom.objectSummaryCard.classList.remove("hidden");
+    
+    dom.rightPanelTitle.textContent = "Media Analytics";
+    dom.suspiciousAlertBox.classList.add("hidden");
+    document.querySelector(".chunks-selection-row").classList.add("hidden");
+    
+    // Blank Media Tags grid placeholder for Standby mode
+    dom.chunksList.innerHTML = `
+      <div class="media-tags-header-row">
+        <span class="media-tags-title">Media Tags</span>
+        <label class="media-tags-select-all">
+          <input type="checkbox" id="mediaTagsSelectAll" disabled />
+          <span class="checkbox-custom"></span>
+          <span class="select-all-label">All (0)</span>
+        </label>
+      </div>
+      <div class="media-tags-grid">
+        <div class="media-tag-card dashed-card" style="grid-column: span 3; padding: 30px;">
+          <span style="color: var(--text-muted); font-size: 11px;">Upload a video to analyze objects.</span>
+        </div>
+      </div>
+    `;
+  }
+  
+  dom.trackStartTime.textContent = "00:00:00";
+  dom.trackEndTime.textContent = "00:00:00";
+  
+  dom.timeJumpsTrack.innerHTML = "";
+  dom.brightnessTrack.innerHTML = "";
+  dom.timeCounter.textContent = "0:00 / 0:00";
+  dom.hudStatus.textContent = "STATUS: STANDBY";
+  dom.hudStatus.style.color = "var(--text-muted)";
+  dom.hudStatus.parentElement.style.borderColor = "var(--panel-border)";
+}
+
+function setupEventListeners() {
+  // Play/Pause Action
+  dom.playPauseBtn.addEventListener("click", togglePlay);
+  
+  // Scrubber Dragging
+  dom.scrubber.addEventListener("input", (e) => {
+    if (!activeVideoId) return;
+    const pct = parseFloat(e.target.value);
+    const video = VIDEOS_DATABASE[activeVideoId];
+    if (!video) return;
+    
+    currentTime = (pct / 100) * video.durationSec;
+    if (dom.realVideoElement.src) {
+      dom.realVideoElement.currentTime = currentTime;
+    }
+    updateTimeUI(video);
   });
-});
 
-browseBtn.addEventListener("click", () => videoInput.click());
-dropzone.addEventListener("click", () => videoInput.click());
+  // Playback Speed Slider
+  dom.playbackRateSlider.addEventListener("input", (e) => {
+    playbackRate = parseFloat(e.target.value);
+    dom.rateValueDisplay.textContent = `${playbackRate}x`;
+    if (activeVideoId && dom.realVideoElement.src) {
+      dom.realVideoElement.playbackRate = playbackRate;
+    }
+    dom.playbackStatusText.textContent = isPlaying ? `Playing at ${playbackRate}x` : "Paused";
+  });
 
-videoInput.addEventListener("change", (e) => {
-  if (e.target.files.length > 0) {
-    selectVideo(e.target.files[0]);
-  }
-});
+  // Snapshot flash effect
+  dom.snapshotBtn.addEventListener("click", () => {
+    if (!activeVideoId) {
+      alert("No active video feed to capture.");
+      return;
+    }
+    dom.canvas.style.borderColor = "#ffffff";
+    dom.canvas.style.boxShadow = "0 0 30px #ffffff";
+    setTimeout(() => {
+      dom.canvas.style.borderColor = "";
+      dom.canvas.style.boxShadow = "";
+      alert("Snapshot captured: threat event logged inside Scoriant storage.");
+    }, 150);
+  });
 
-dropzone.addEventListener("dragover", (e) => {
-  e.preventDefault();
-  dropzone.classList.add("dragover");
-});
+  // Fullscreen toggle
+  dom.fullscreenBtn.addEventListener("click", () => {
+    if (!activeVideoId) return;
+    if (document.fullscreenElement) {
+      document.exitFullscreen();
+    } else {
+      dom.canvas.parentElement.requestFullscreen().catch(err => {
+        alert("Fullscreen error: " + err.message);
+      });
+    }
+  });
 
-dropzone.addEventListener("dragleave", () => dropzone.classList.remove("dragover"));
+  // Multiple checkboxes
+  dom.selectAllFiles.addEventListener("change", (e) => {
+    document.querySelectorAll(".file-item input[type='checkbox']").forEach(cb => {
+      cb.checked = e.target.checked;
+    });
+  });
 
-dropzone.addEventListener("drop", (e) => {
-  e.preventDefault();
-  dropzone.classList.remove("dragover");
-  const file = e.dataTransfer.files[0];
-  if (file) selectVideo(file);
-});
+  dom.selectAllChunks.addEventListener("change", (e) => {
+    document.querySelectorAll(".chunk-item input[type='checkbox']").forEach(cb => {
+      cb.checked = e.target.checked;
+    });
+  });
 
-function selectVideo(file) {
-  selectedFile = file;
-  processBtn.disabled = false;
-  document.getElementById("dropzoneText").textContent = `Selected: ${file.name}`;
-  preview.src = URL.createObjectURL(file);
-  preview.classList.remove("hidden");
-  appendProgress("Video ready for processing.");
+  // Theme Toggles
+  dom.themeToggleBtn.addEventListener("click", () => {
+    document.body.classList.toggle("light-theme");
+  });
+
+  // Sidebar Plus Button trigger file upload
+  dom.plusBtn.addEventListener("click", () => {
+    dom.realVideoInput.click();
+  });
+
+  dom.realVideoInput.addEventListener("change", (e) => {
+    if (e.target.files.length > 0) {
+      handleVideoUpload(e.target.files[0]);
+    }
+  });
+
+  // Active Tab Toggles - fully responsive even before files are uploaded!
+  dom.tabIntegrityCheck.addEventListener("click", () => {
+    activeTab = "integrity";
+    dom.tabIntegrityCheck.classList.add("active");
+    dom.tabAnalyseObjects.classList.remove("active");
+    loadTabContent();
+  });
+
+  dom.tabAnalyseObjects.addEventListener("click", () => {
+    activeTab = "objects";
+    dom.tabIntegrityCheck.classList.remove("active");
+    dom.tabAnalyseObjects.classList.add("active");
+    loadTabContent();
+  });
+
+  // Sync back hidden video playback
+  dom.realVideoElement.addEventListener("timeupdate", () => {
+    const video = VIDEOS_DATABASE[activeVideoId];
+    if (video && isPlaying) {
+      currentTime = dom.realVideoElement.currentTime;
+      updateTimeUI(video);
+    }
+  });
+
+  dom.realVideoElement.addEventListener("ended", () => {
+    isPlaying = false;
+    updatePlayStateUI();
+  });
 }
 
-processBtn.addEventListener("click", async () => {
-  if (!selectedFile) return;
-
-  const formData = new FormData();
-  formData.append("video", selectedFile);
-
-  setLoading(true);
-  setStatus("Uploading...");
-
-  try {
-    const resp = await fetch(`${API_BASE}/upload`, {
-      method: "POST",
-      body: formData,
-    });
-    const data = await resp.json();
-
-    if (!resp.ok) {
-      throw new Error(data.error || "Upload failed");
-    }
-
-    activeRunId = data.run_id;
-    appendProgress(`Run created: ${activeRunId}`);
-    pollRun(activeRunId);
-  } catch (err) {
-    appendProgress(`Error: ${err.message}`);
-    setStatus("Error");
-    setLoading(false);
+// ==========================================
+// Sidebar File Items Rendering & Management
+// ==========================================
+function renderFilesList() {
+  dom.filesList.innerHTML = "";
+  const videos = Object.values(VIDEOS_DATABASE);
+  
+  if (videos.length === 0) {
+    dom.filesList.innerHTML = `<div class="empty-state-text" style="color: var(--text-muted); font-size: 11px; padding: 24px 10px; text-align: center; line-height: 1.5;">No active video streams loaded.<br><span style="color: var(--primary-accent); cursor: pointer; font-weight: 600;" onclick="dom.realVideoInput.click()">Click here</span> or press the [+] button to add files.</div>`;
+    return;
   }
-});
+  
+  videos.forEach(video => {
+    const div = document.createElement("div");
+    div.className = `file-item ${video.id === activeVideoId ? 'active' : ''}`;
+    div.dataset.id = video.id;
+    
+    // File location details displayed on list item as requested by user
+    const displayPath = `C:\\Scoriant\\Surveillance\\Uploads\\${video.filename}`;
+    
+    // Status / Duration text
+    const isProcessing = video.processingStatus && video.processingStatus !== "Completed successfully!";
+    const statusText = isProcessing ? video.processingStatus : `Duration: ${video.metrics.length}`;
+    const statusClass = isProcessing ? "processing-status" : "";
+    
+    div.innerHTML = `
+      <div class="thumbnail-container">
+        <span class="suspicious-badge">Suspicious</span>
+        <svg width="70" height="50" class="mock-thumb" viewBox="0 0 70 50">
+          <rect width="100%" height="100%" fill="#0a0c16"/>
+          <line x1="0" y1="0" x2="70" y2="50" stroke="#1d2139" stroke-width="1"/>
+          <line x1="70" y1="0" x2="0" y2="50" stroke="#1d2139" stroke-width="1"/>
+          <circle cx="35" cy="25" r="8" fill="none" stroke="#ef4444" stroke-width="2"/>
+          <line x1="35" y1="12" x2="35" y2="38" stroke="#ef4444" stroke-width="1" stroke-dasharray="2"/>
+          <line x1="20" y1="25" x2="50" y2="25" stroke="#ef4444" stroke-width="1" stroke-dasharray="2"/>
+        </svg>
+      </div>
+      <div class="file-meta-col">
+        <span class="file-title">${video.filename}</span>
+        <span class="file-detail-row" style="color: var(--primary-accent); font-family: monospace; font-size: 9px; word-break: break-all;" title="${displayPath}">${displayPath}</span>
+        <span class="file-detail-row" style="font-size: 11px; color: var(--text-muted); margin-top: 2px;">Starts at ${video.startsAt}</span>
+        <span class="file-detail-row ${statusClass}" style="font-size: 11px; font-weight: 600; margin-top: 2px;">${statusText}</span>
+      </div>
+      <div class="file-actions-col">
+        <button class="delete-file-btn" aria-label="Delete" title="Remove Video">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+        </button>
+        <label class="checkbox-container" onclick="event.stopPropagation();">
+          <input type="checkbox" />
+          <span class="checkbox-custom"></span>
+        </label>
+      </div>
+    `;
+    
+    // Switch video on click (only if not processing)
+    div.addEventListener("click", () => {
+      if (isProcessing) return;
+      loadVideo(video.id);
+    });
+    
+    // Hook up delete file functionality
+    const deleteBtn = div.querySelector(".delete-file-btn");
+    deleteBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      deleteVideo(video.id);
+    });
+    
+    dom.filesList.appendChild(div);
+  });
+}
 
-async function pollRun(runId) {
-  setStatus("Processing");
-  const timer = setInterval(async () => {
+function deleteVideo(videoId) {
+  delete VIDEOS_DATABASE[videoId];
+  
+  const videos = Object.keys(VIDEOS_DATABASE);
+  if (videos.length === 0) {
+    activeVideoId = null;
+    dom.realVideoElement.pause();
+    dom.realVideoElement.removeAttribute("src");
+    setupInitialStandbyState();
+  } else {
+    // If we deleted the active video, load another one
+    if (activeVideoId === videoId) {
+      activeVideoId = videos[0];
+      loadVideo(activeVideoId);
+    }
+  }
+  
+  renderFilesList();
+}
+
+// ==========================================
+// Dynamic Video Loading & Tab Management
+// ==========================================
+function loadVideo(videoId) {
+  activeVideoId = videoId;
+  const video = VIDEOS_DATABASE[videoId];
+  if (!video) return;
+
+  // Stop current video
+  dom.realVideoElement.pause();
+  isPlaying = false;
+  currentTime = 0;
+  selectedTagHUD = null;
+  updatePlayStateUI();
+
+  // Load actual source file blob url
+  if (video.fileBlobUrl) {
+    dom.realVideoElement.src = video.fileBlobUrl;
+    dom.realVideoElement.load();
+    dom.realVideoElement.playbackRate = playbackRate;
+  } else {
+    dom.realVideoElement.src = "";
+  }
+
+  // Header Details
+  dom.activeBreadcrumb.textContent = video.breadcrumb;
+  dom.bannerStartTimestamp.textContent = video.bannerStart;
+  
+  // Set Integrity metrics
+  dom.valVideoLength.textContent = video.metrics.length;
+  dom.valDetectedLength.textContent = video.metrics.detected;
+  dom.valMissingLength.textContent = video.metrics.missing;
+  dom.valContentMissing.textContent = video.metrics.missingPct;
+  dom.valSuspiciousCount.textContent = video.metrics.suspicious;
+  
+  // Timeline tracks time
+  dom.trackStartTime.textContent = video.timelineStart;
+  dom.trackEndTime.textContent = video.timelineEnd;
+
+  // Load Tab specific view content
+  loadTabContent();
+
+  // Sidebar list focus
+  document.querySelectorAll(".file-item").forEach(item => {
+    item.classList.toggle("active", item.dataset.id === videoId);
+  });
+}
+
+function loadTabContent() {
+  const video = VIDEOS_DATABASE[activeVideoId];
+  if (!video) {
+    setupInitialStandbyState();
+    return;
+  }
+
+  // Clear right column panel
+  dom.chunksList.innerHTML = "";
+
+  if (activeTab === "integrity") {
+    // Toggle active summary header card
+    dom.integritySummaryCard.classList.remove("hidden");
+    dom.objectSummaryCard.classList.add("hidden");
+
+    // Show Alert box and selections
+    dom.suspiciousAlertBox.classList.remove("hidden");
+    document.querySelector(".chunks-selection-row").classList.remove("hidden");
+    
+    dom.rightPanelTitle.textContent = "Missing Chunks";
+    dom.suspiciousAlertBox.className = "alert-box-red";
+    dom.alertBoxText.textContent = `${video.metrics.suspicious} suspicious time spans found.`;
+    dom.selectAllChunksLabel.textContent = "Select All";
+    
+    // Add red glowing warnings
+    video.chunks.forEach((chunk) => {
+      const item = document.createElement("div");
+      item.className = "chunk-item";
+      item.innerHTML = `
+        <div class="chunk-left-col">
+          <label class="checkbox-container">
+            <input type="checkbox" />
+            <span class="checkbox-custom"></span>
+          </label>
+          <div class="chunk-details">
+            <span class="chunk-timespan">${chunk.start} - ${chunk.end}</span>
+            <span class="chunk-duration">${chunk.duration}</span>
+          </div>
+        </div>
+        <div class="chunk-actions-col">
+          <button class="view-chunk-btn" aria-label="Jump to timestamp">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+          </button>
+        </div>
+      `;
+      item.querySelector(".view-chunk-btn").addEventListener("click", (e) => {
+        e.stopPropagation();
+        jumpToSec(chunk.startSec);
+      });
+      dom.chunksList.appendChild(item);
+    });
+
+    renderTimelineTracks(video);
+  } else {
+    // Toggle active summary header card
+    dom.integritySummaryCard.classList.add("hidden");
+    dom.objectSummaryCard.classList.remove("hidden");
+
+    // Hide standard Alert box and selections
+    dom.suspiciousAlertBox.classList.add("hidden");
+    document.querySelector(".chunks-selection-row").classList.add("hidden");
+    
+    // Render the premium "Media Tags" Component exactly like Image 1
+    dom.rightPanelTitle.textContent = "Media Analytics";
+    
+    const mediaTagsContainer = document.createElement("div");
+    mediaTagsContainer.className = "media-tags-container";
+    
+    // Media Tags Header + 3-column Grid
+    mediaTagsContainer.innerHTML = `
+      <div class="media-tags-header-row">
+        <span class="media-tags-title">Media Tags</span>
+        <label class="media-tags-select-all">
+          <input type="checkbox" id="mediaTagsSelectAll" />
+          <span class="checkbox-custom"></span>
+          <span class="select-all-label">All (10)</span>
+        </label>
+      </div>
+      
+      <div class="media-tags-grid">
+        <!-- 1. Detected Faces -->
+        <div class="media-tag-card active" data-tag="faces">
+          <div class="media-tag-icon-container">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="12" cy="10" r="3"/><path d="M7 21v-2a4 4 0 0 1 8 0v2"/></svg>
+          </div>
+          <div class="media-tag-footer">
+            <label class="checkbox-container" onclick="event.stopPropagation();">
+              <input type="checkbox" checked />
+              <span class="checkbox-custom"></span>
+            </label>
+            <span class="media-tag-label">Detected Faces</span>
+            <span class="media-tag-count">7</span>
+          </div>
+        </div>
+
+        <!-- 2. Known People -->
+        <div class="media-tag-card" data-tag="people">
+          <div class="media-tag-icon-container">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          </div>
+          <div class="media-tag-footer">
+            <label class="checkbox-container" onclick="event.stopPropagation();">
+              <input type="checkbox" />
+              <span class="checkbox-custom"></span>
+            </label>
+            <span class="media-tag-label">Known People</span>
+            <span class="media-tag-count">5</span>
+          </div>
+        </div>
+
+        <!-- 3. Flags / Logos -->
+        <div class="media-tag-card" data-tag="flags">
+          <div class="media-tag-icon-container">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg>
+          </div>
+          <div class="media-tag-footer">
+            <label class="checkbox-container" onclick="event.stopPropagation();">
+              <input type="checkbox" checked />
+              <span class="checkbox-custom"></span>
+            </label>
+            <span class="media-tag-label">Flags / Logos</span>
+            <span class="media-tag-count">4</span>
+          </div>
+        </div>
+
+        <!-- 4. Weapons -->
+        <div class="media-tag-card" data-tag="weapons">
+          <div class="media-tag-icon-container">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="14.5" y1="9.5" x2="22" y2="2"/><line x1="18.5" y1="5.5" x2="20" y2="7"/><path d="M16 11.5L6 21.5l-4-4L12 7.5z"/></svg>
+          </div>
+          <div class="media-tag-footer">
+            <label class="checkbox-container" onclick="event.stopPropagation();">
+              <input type="checkbox" checked />
+              <span class="checkbox-custom"></span>
+            </label>
+            <span class="media-tag-label">Weapons</span>
+            <span class="media-tag-count">3</span>
+          </div>
+        </div>
+
+        <!-- 5. Jewelry -->
+        <div class="media-tag-card" data-tag="jewelry">
+          <div class="media-tag-icon-container">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12l4 6-10 13L2 9z"/><path d="M11 3 8 9l3 13 3-13-3-6z"/><path d="M2 9h20"/></svg>
+          </div>
+          <div class="media-tag-footer">
+            <label class="checkbox-container" onclick="event.stopPropagation();">
+              <input type="checkbox" />
+              <span class="checkbox-custom"></span>
+            </label>
+            <span class="media-tag-label">Jewelry</span>
+            <span class="media-tag-count">19</span>
+          </div>
+        </div>
+
+        <!-- 6. Vehicles -->
+        <div class="media-tag-card" data-tag="vehicles">
+          <div class="media-tag-icon-container">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="1" y="3" width="15" height="13" rx="2" ry="2"/><polygon points="16 8 20 8 23 11 23 16 16 16 16 8"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg>
+          </div>
+          <div class="media-tag-footer">
+            <label class="checkbox-container" onclick="event.stopPropagation();">
+              <input type="checkbox" />
+              <span class="checkbox-custom"></span>
+            </label>
+            <span class="media-tag-label">Vehicles</span>
+            <span class="media-tag-count">238</span>
+          </div>
+        </div>
+
+        <!-- 7. License Plate -->
+        <div class="media-tag-card" data-tag="license">
+          <div class="media-tag-icon-container">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10h2v4H7zm4 0h2v4h-2zm4 0h2v4h-2z"/></svg>
+          </div>
+          <div class="media-tag-footer">
+            <label class="checkbox-container" onclick="event.stopPropagation();">
+              <input type="checkbox" />
+              <span class="checkbox-custom"></span>
+            </label>
+            <span class="media-tag-label">License Plate</span>
+            <span class="media-tag-count">19</span>
+          </div>
+        </div>
+
+        <!-- 8. Bikes -->
+        <div class="media-tag-card" data-tag="bikes">
+          <div class="media-tag-icon-container">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="5.5" cy="17.5" r="3.5"/><circle cx="18.5" cy="17.5" r="3.5"/><path d="M15 6H9.5L6 12h12.5z"/><path d="M12 6v6"/><path d="M12 12h3"/></svg>
+          </div>
+          <div class="media-tag-footer">
+            <label class="checkbox-container" onclick="event.stopPropagation();">
+              <input type="checkbox" />
+              <span class="checkbox-custom"></span>
+            </label>
+            <span class="media-tag-label">Bikes</span>
+            <span class="media-tag-count">20</span>
+          </div>
+        </div>
+
+        <!-- 9. Intoxicants -->
+        <div class="media-tag-card" data-tag="intoxicants">
+          <div class="media-tag-icon-container">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 22H2M6 2v5c0 3.3 2.7 6 6 6s6-2.7 6-6V2m-6 16v4"/><line x1="8" y1="2" x2="16" y2="2"/></svg>
+          </div>
+          <div class="media-tag-footer">
+            <label class="checkbox-container" onclick="event.stopPropagation();">
+              <input type="checkbox" checked />
+              <span class="checkbox-custom"></span>
+            </label>
+            <span class="media-tag-label">Intoxicants</span>
+            <span class="media-tag-count">8</span>
+          </div>
+        </div>
+
+        <!-- 10. Warning Card -->
+        <div class="media-tag-card" data-tag="warnings">
+          <div class="media-tag-icon-container">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+          </div>
+          <div class="media-tag-footer" style="justify-content: center;">
+            <span class="media-tag-label" style="text-align: center;">Alerts</span>
+          </div>
+        </div>
+
+        <!-- 11. Add Card (dashed border) -->
+        <div class="media-tag-card dashed-card" id="addMediaTagBtn">
+          <div class="plus-icon">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          </div>
+        </div>
+      </div>
+    `;
+    
+    dom.chunksList.appendChild(mediaTagsContainer);
+    
+    // Add grid tag interactivity
+    document.querySelectorAll(".media-tag-card").forEach(card => {
+      card.addEventListener("click", () => {
+        document.querySelectorAll(".media-tag-card").forEach(c => c.classList.remove("active"));
+        card.classList.add("active");
+        selectedTagHUD = card.dataset.tag;
+      });
+    });
+
+    renderObjectTimelineTracks(video);
+  }
+
+  updateTimeUI(video);
+}
+
+function renderTimelineTracks(video) {
+  dom.timeJumpsTrack.innerHTML = "";
+  dom.brightnessTrack.innerHTML = "";
+  
+  video.anomalies.timeJumps.forEach(block => {
+    const el = document.createElement("div");
+    el.className = "anomaly-block type-red";
+    el.style.left = `${block.startPct}%`;
+    el.style.width = `${block.widthPct}%`;
+    dom.timeJumpsTrack.appendChild(el);
+  });
+  
+  video.anomalies.brightnessSpikes.forEach(block => {
+    const el = document.createElement("div");
+    el.className = "anomaly-block type-blue";
+    el.style.left = `${block.startPct}%`;
+    el.style.width = `${block.widthPct}%`;
+    dom.brightnessTrack.appendChild(el);
+  });
+}
+
+function renderObjectTimelineTracks(video) {
+  dom.timeJumpsTrack.innerHTML = "";
+  dom.brightnessTrack.innerHTML = "";
+
+  video.objects.forEach(obj => {
+    const pct = (obj.sec / video.durationSec) * 100;
+    const el = document.createElement("div");
+    el.className = "anomaly-block type-red";
+    el.style.left = `${Math.max(0, pct - 2)}%`;
+    el.style.width = `4%`;
+    dom.timeJumpsTrack.appendChild(el);
+  });
+
+  const faceSpans = [{left: 15, w: 10}, {left: 45, w: 5}, {left: 70, w: 15}];
+  faceSpans.forEach(span => {
+    const el = document.createElement("div");
+    el.className = "anomaly-block type-blue";
+    el.style.left = `${span.left}%`;
+    el.style.width = `${span.w}%`;
+    dom.brightnessTrack.appendChild(el);
+  });
+}
+
+// ==========================================
+// Standalone Local Pipeline Simulation
+// ==========================================
+function handleVideoUpload(file) {
+  const fileId = "video_" + Date.now();
+  const filename = file.name;
+  
+  // Choose config template or dynamically generate
+  const template = MOCK_TEMPLATE_CONFIGS["video_1"];
+  
+  VIDEOS_DATABASE[fileId] = {
+    id: fileId,
+    filename: filename,
+    breadcrumb: `Uploading / ${filename}`,
+    startsAt: formatDate(new Date()),
+    durationSec: template.durationSec,
+    bannerStart: formatDate(new Date()),
+    timelineStart: template.timelineStart,
+    timelineEnd: template.timelineEnd,
+    timelineStartSec: template.timelineStartSec,
+    timelineEndSec: template.timelineEndSec,
+    fileBlobUrl: URL.createObjectURL(file),
+    processingStatus: "Initializing...",
+    metrics: template.metrics,
+    chunks: template.chunks,
+    anomalies: template.anomalies,
+    objects: template.objects,
+    hudLabel: template.hudLabel
+  };
+
+  renderFilesList();
+  loadVideo(fileId);
+  updateFileStatusUI(fileId, "Initializing...");
+
+  // Run simulated locally
+  setTimeout(() => {
+    runClientSimulationPipeline(fileId, file);
+  }, 300);
+}
+
+function updateFileStatusUI(fileId, status) {
+  const video = VIDEOS_DATABASE[fileId];
+  if (!video) return;
+  
+  video.processingStatus = status;
+  renderFilesList();
+  
+  document.querySelectorAll(".file-item").forEach(item => {
+    item.classList.toggle("active", item.dataset.id === activeVideoId);
+  });
+}
+
+function runClientSimulationPipeline(fileId, file) {
+  const logs = [
+    "Analyzing video streams...",
+    "Sampling CCTV camera keys...",
+    "Running YOLOv8 model layers...",
+    "Scanning Haar Face Cascades...",
+    "Calculating Laplacians (Integrity)...",
+    "Completed successfully!"
+  ];
+
+  let step = 0;
+  const interval = setInterval(() => {
+    if (step < logs.length) {
+      updateFileStatusUI(fileId, logs[step]);
+      step++;
+    } else {
+      clearInterval(interval);
+      
+      // Load and finalize
+      let duration = VIDEOS_DATABASE[fileId].durationSec;
+      const tempVideo = document.createElement("video");
+      tempVideo.src = VIDEOS_DATABASE[fileId].fileBlobUrl;
+      tempVideo.addEventListener("loadedmetadata", () => {
+        duration = Math.round(tempVideo.duration) || duration;
+        finalizeSimulation(fileId, duration);
+      });
+      tempVideo.load();
+    }
+  }, 900);
+}
+
+function finalizeSimulation(fileId, durationSec) {
+  const video = VIDEOS_DATABASE[fileId];
+  if (!video) return;
+
+  video.processingStatus = "Completed successfully!";
+  video.breadcrumb = `Active Stream / ${video.filename}`;
+  video.durationSec = durationSec;
+  
+  renderFilesList();
+  loadVideo(fileId);
+}
+
+// ==========================================
+// Canvas HUD drawing loop
+// ==========================================
+function startCanvasLoop() {
+  const fps = 30;
+  const interval = 1000 / fps;
+  let lastTime = performance.now();
+
+  function loop(now) {
+    animationFrameId = requestAnimationFrame(loop);
+    
+    const delta = now - lastTime;
+    if (delta >= interval) {
+      lastTime = now - (delta % interval);
+      
+      const video = VIDEOS_DATABASE[activeVideoId];
+      
+      if (isPlaying && video) {
+        currentTime += (playbackRate * (delta / 1000));
+        if (currentTime >= video.durationSec) {
+          currentTime = 0;
+          if (dom.realVideoElement.src) {
+            dom.realVideoElement.currentTime = 0;
+          }
+        }
+        updateTimeUI(video);
+      }
+      
+      drawFrame(video);
+    }
+  }
+  
+  animationFrameId = requestAnimationFrame(loop);
+}
+
+function drawFrame(video) {
+  const width = dom.canvas.width;
+  const height = dom.canvas.height;
+  
+  // Clear
+  ctx.fillStyle = "#030408";
+  ctx.fillRect(0, 0, width, height);
+  
+  // Draw Background grid
+  drawSurveillanceBackground(width, height);
+  
+  if (!video) {
+    drawStandbyScreen(width, height);
+    return;
+  }
+  
+  const pct = (currentTime / video.durationSec) * 100;
+  const isBlackout = checkIfTimeInBlackout(video, pct);
+  
+  if (isBlackout) {
+    drawSignalLossScreen(width, height);
+    return;
+  }
+  
+  if (dom.realVideoElement.src) {
+    // Draw the actual HTML5 video frame onto canvas in real-time!
     try {
-      const resp = await fetch(`${API_BASE}/run/${runId}`);
-      const data = await resp.json();
-
-      progressBox.innerHTML = "";
-      (data.progress || []).forEach((line) => appendProgress(line));
-
-      if (data.status === "completed") {
-        clearInterval(timer);
-        setStatus("Completed");
-        setLoading(false);
-        renderResults(data.result);
-      }
-
-      if (data.status === "error") {
-        clearInterval(timer);
-        setStatus("Error");
-        setLoading(false);
-        appendProgress(`Pipeline failed: ${data.error || "unknown error"}`);
-      }
-    } catch (err) {
-      clearInterval(timer);
-      setStatus("Error");
-      setLoading(false);
-      appendProgress(`Polling error: ${err.message}`);
+      ctx.drawImage(dom.realVideoElement, 0, 0, width, height);
+    } catch (e) {
+      // Vignette fallback
+      drawRoyalOperaHouseScene(width, height);
     }
-  }, 2000);
-}
-
-function renderResults(result) {
-  if (!result) return;
-  objectsValue.textContent = (result.objects_summary || []).join(", ") || "None";
-  facesValue.textContent = String(result.faces_total ?? 0);
-  platesValue.textContent = (result.license_plates || []).join(", ") || "None";
-  tamperValue.textContent = result.tampering_detected ? "Yes" : "No";
-  summaryText.textContent = result.summary || "No summary generated";
-  jsonOutput.textContent = JSON.stringify(result, null, 2);
-}
-
-function appendProgress(text) {
-  const line = document.createElement("div");
-  line.textContent = `- ${text}`;
-  progressBox.appendChild(line);
-  progressBox.scrollTop = progressBox.scrollHeight;
-}
-
-function setStatus(text) {
-  statusPill.textContent = text;
-}
-
-function setLoading(isLoading) {
-  loader.classList.toggle("hidden", !isLoading);
-  processBtn.disabled = isLoading || !selectedFile;
-}
-
-queryBtn.addEventListener("click", async () => {
-  const query = queryInput.value.trim();
-  if (!query) return;
-
-  addChatBubble("user", query);
-  queryInput.value = "";
-
-  try {
-    const resp = await fetch(`${API_BASE}/query`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ query }),
-    });
-    const data = await resp.json();
-    if (!resp.ok) throw new Error(data.error || "Query failed");
-
-    addChatBubble("assistant", data.answer || "No answer");
-  } catch (err) {
-    addChatBubble("assistant", `Error: ${err.message}`);
+  } else {
+    // Draw procedurally the highly advanced Royal Opera House columns and crowd scene from Image 3
+    drawRoyalOperaHouseScene(width, height);
   }
-});
+  
+  // Custom HUD Overlays
+  drawTrackingHUDOverlays(width, height, video);
+}
 
-function addChatBubble(role, text) {
-  const div = document.createElement("div");
-  div.className = `chat-bubble ${role}`;
-  div.textContent = text;
-  queryResponses.appendChild(div);
+function drawStandbyScreen(width, height) {
+  ctx.strokeStyle = "rgba(99, 102, 241, 0.15)";
+  ctx.lineWidth = 1;
+  ctx.strokeRect(40, 40, width - 80, height - 80);
+  
+  ctx.fillStyle = "var(--text-muted)";
+  ctx.font = "bold 16px monospace";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText("SYSTEM STANDBY", width / 2, height / 2 - 20);
+  
+  ctx.fillStyle = "var(--primary-accent)";
+  ctx.font = "11px monospace";
+  ctx.fillText("NO SURVEILLANCE FEED ACTIVE", width / 2, height / 2 + 10);
+  ctx.fillText("CLICK [+] BUTTON TO INITIALIZE VIDEO STREAM", width / 2, height / 2 + 30);
+  
+  const radarRadius = 60;
+  const radarX = width / 2;
+  const radarY = height / 2 - 120;
+  
+  ctx.strokeStyle = "rgba(99, 102, 241, 0.25)";
+  ctx.beginPath();
+  ctx.arc(radarX, radarY, radarRadius, 0, Math.PI * 2);
+  ctx.stroke();
+  
+  const sweepAngle = (performance.now() / 600) % (Math.PI * 2);
+  ctx.strokeStyle = "var(--primary-accent)";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(radarX, radarY);
+  ctx.lineTo(radarX + Math.cos(sweepAngle) * radarRadius, radarY + Math.sin(sweepAngle) * radarRadius);
+  ctx.stroke();
+  ctx.lineWidth = 1;
+}
+
+function drawSignalLossScreen(width, height) {
+  ctx.fillStyle = "#000000";
+  ctx.fillRect(0, 0, width, height);
+  
+  ctx.fillStyle = "rgba(255, 255, 255, 0.15)";
+  for (let i = 0; i < 400; i++) {
+    const x = Math.random() * width;
+    const y = Math.random() * height;
+    const size = Math.random() * 2 + 1;
+    ctx.fillRect(x, y, size, size);
+  }
+  
+  ctx.strokeStyle = "rgba(255, 51, 75, 0.2)";
+  ctx.lineWidth = 1;
+  for (let i = 0; i < 4; i++) {
+    const y = Math.random() * height;
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(width, y);
+    ctx.stroke();
+  }
+  
+  ctx.fillStyle = "var(--danger-accent)";
+  ctx.font = "bold 20px monospace";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.shadowColor = "var(--danger-glow)";
+  ctx.shadowBlur = 12;
+  ctx.fillText("! SIGNAL LOST !", width / 2, height / 2 - 20);
+  
+  ctx.font = "11px monospace";
+  ctx.fillText("INTEGRITY BLACKOUT DETECTED", width / 2, height / 2 + 10);
+  ctx.shadowBlur = 0;
+}
+
+function drawSurveillanceBackground(width, height) {
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.03)";
+  ctx.lineWidth = 1;
+  for (let x = 40; x < width; x += 40) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, height);
+    ctx.stroke();
+  }
+  for (let y = 40; y < height; y += 40) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(width, y);
+    ctx.stroke();
+  }
+  
+  const grad = ctx.createRadialGradient(width/2, height/2, width/4, width/2, height/2, width*0.7);
+  grad.addColorStop(0, "rgba(9, 10, 20, 0)");
+  grad.addColorStop(1, "rgba(3, 4, 8, 0.8)");
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, width, height);
+}
+
+// Procedural rendering of the Royal Opera House crowd tracking scene (Image 3)
+function drawRoyalOperaHouseScene(width, height) {
+  // 1. Draw Architectural Wall background (Slate Light Grey Facade)
+  ctx.fillStyle = "#2d2d3a"; 
+  ctx.fillRect(0, 0, width, height);
+
+  // 2. Draw Floor
+  ctx.fillStyle = "#1b1b22";
+  ctx.fillRect(0, height - 120, width, 120);
+
+  // 3. Draw Columns & Arches
+  ctx.fillStyle = "#3e3e4f";
+  ctx.strokeStyle = "#4e4e62";
+  ctx.lineWidth = 2;
+
+  // Left pillars
+  const pillarWidth = 24;
+  for (let i = 0; i < 4; i++) {
+    const x = 10 + i * 40;
+    ctx.fillRect(x, 0, pillarWidth, height - 120);
+    ctx.strokeRect(x, 0, pillarWidth, height - 120);
+    
+    // Draw red decorative bows on pillars from Image 3
+    ctx.fillStyle = "#dc2626";
+    ctx.fillRect(x + 2, height / 2 - 20, pillarWidth - 4, 10);
+    ctx.fillRect(x + 10, height / 2 - 35, 4, 40);
+    ctx.fillStyle = "#3e3e4f"; 
+  }
+
+  // Right boundary pillars
+  for (let i = 0; i < 3; i++) {
+    const x = width - 40 - i * 40;
+    ctx.fillRect(x, 0, pillarWidth, height - 120);
+    ctx.strokeRect(x, 0, pillarWidth, height - 120);
+  }
+
+  // Center arch structures on the ceiling
+  ctx.strokeStyle = "#4e4e62";
+  ctx.beginPath();
+  for (let i = 0; i < 6; i++) {
+    const cx = width / 2 - 100 + i * 40;
+    ctx.arc(cx, 40, 30, Math.PI, 0);
+  }
+  ctx.stroke();
+
+  // 4. Draw Royal Opera House Wall text
+  // Red Shield Crest Emblem
+  ctx.fillStyle = "#a81c2e";
+  ctx.beginPath();
+  ctx.arc(width / 2, 95, 18, 0, Math.PI * 2);
+  ctx.fill();
+  
+  // Royal Crest details (Gold/Yellow star center)
+  ctx.fillStyle = "#facc15";
+  ctx.beginPath();
+  ctx.arc(width / 2, 95, 5, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Typography details
+  ctx.fillStyle = "#f3f4f6";
+  ctx.font = "bold 13px Georgia, serif";
+  ctx.textAlign = "center";
+  ctx.fillText("ROYAL", width / 2, 130);
+  ctx.fillText("OPERA", width / 2, 148);
+  ctx.fillText("HOUSE", width / 2, 166);
+
+  // Welcome Sign
+  ctx.fillStyle = "#9ca3af";
+  ctx.font = "500 8px monospace";
+  ctx.fillText("WELCOME", width / 2, 185);
+
+  // 5. Draw Pedestrians silhouettes (walking crowd)
+  drawPedestrianSilhouette(125, height - 150, 22, 60, "#ea580c"); // Woman on left (orange coat)
+  drawPedestrianSilhouette(195, height - 165, 24, 75, "#1e293b"); // Ginger man (black coat)
+  drawPedestrianSilhouette(290, height - 155, 22, 65, "#3b82f6"); // Center boy (blue hoodie)
+  drawPedestrianSilhouette(340, height - 145, 18, 55, "#475569"); // Man behind center
+  drawPedestrianSilhouette(365, height - 140, 16, 50, "#334155"); // Man behind right
+  drawPedestrianSilhouette(425, height - 140, 18, 52, "#1e293b"); // Woman on right
+
+  // 6. Draw AI Bounding Boxes exactly matching Image 3!
+  // Unless user clicked another active media tag, draw standard tracking boxes
+  if (!selectedTagHUD) {
+    // Person-1: Woman on left - Blue
+    drawHUDBox(110, height - 160, 32, 75, "Person-1", "var(--primary-accent)", "var(--primary-glow)");
+
+    // Person-1: Ginger man - Blue
+    drawHUDBox(180, height - 175, 34, 90, "Person-1", "var(--primary-accent)", "var(--primary-glow)");
+
+    // Person-1: Boy center - Blue
+    drawHUDBox(276, height - 165, 30, 80, "Person-1", "var(--primary-accent)", "var(--primary-glow)");
+
+    // Person-2: Behind boy - Blue
+    drawHUDBox(330, height - 150, 22, 65, "Person-2", "var(--primary-accent)", "var(--primary-glow)");
+
+    // Person-3: Farther behind boy - Blue
+    drawHUDBox(355, height - 145, 22, 60, "Person-3", "var(--primary-accent)", "var(--primary-glow)");
+
+    // Satchel: Woman on right shoulder bag - Yellow
+    drawHUDBox(412, height - 130, 25, 45, "Satchel", "#eab308", "rgba(234, 179, 8, 0.4)");
+  } else {
+    // Dynamically draw target bounding boxes only for the clicked media tag!
+    drawHUDForActiveTag(width, height);
+  }
+}
+
+function drawPedestrianSilhouette(x, y, w, h, color) {
+  ctx.fillStyle = color;
+  // Head
+  ctx.beginPath();
+  ctx.arc(x, y - h + 10, 8, 0, Math.PI * 2);
+  ctx.fill();
+  
+  // Body (Coat)
+  ctx.beginPath();
+  ctx.moveTo(x - w/2, y);
+  ctx.lineTo(x - w/4, y - h + 18);
+  ctx.lineTo(x + w/4, y - h + 18);
+  ctx.lineTo(x + w/2, y);
+  ctx.closePath();
+  ctx.fill();
+}
+
+function drawHUDBox(x, y, w, h, label, strokeColor, shadowColor) {
+  ctx.strokeStyle = strokeColor;
+  ctx.lineWidth = 1.5;
+  ctx.shadowColor = shadowColor;
+  ctx.shadowBlur = 6;
+  ctx.strokeRect(x, y, w, h);
+  
+  // Label background
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = strokeColor;
+  ctx.fillRect(x, y - 12, w + 12, 12);
+  
+  // Label Text
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "bold 8px monospace";
+  ctx.textAlign = "left";
+  ctx.fillText(label, x + 3, y - 3);
+}
+
+function drawHUDForActiveTag(width, height) {
+  // Highlights corresponding custom frames depending on selected media tag!
+  if (selectedTagHUD === "faces") {
+    drawHUDBox(118, height - 158, 16, 20, "Face Match", "var(--primary-accent)", "var(--primary-glow)");
+    drawHUDBox(188, height - 173, 18, 22, "Face Match", "var(--primary-accent)", "var(--primary-glow)");
+    drawHUDBox(282, height - 163, 16, 20, "Face Match", "var(--primary-accent)", "var(--primary-glow)");
+  } else if (selectedTagHUD === "people") {
+    drawHUDBox(110, height - 160, 32, 75, "Known Person", "var(--primary-accent)", "var(--primary-glow)");
+    drawHUDBox(180, height - 175, 34, 90, "Known Person", "var(--primary-accent)", "var(--primary-glow)");
+  } else if (selectedTagHUD === "weapons") {
+    drawHUDBox(276, height - 165, 30, 80, "Weapon Flag", "var(--danger-accent)", "var(--danger-glow)");
+  } else if (selectedTagHUD === "vehicles") {
+    drawHUDBox(width / 2 - 40, height / 2 - 40, 80, 80, "Search: No Vehicle", "var(--primary-accent)", "var(--primary-glow)");
+  } else if (selectedTagHUD === "flags") {
+    drawHUDBox(width / 2 - 40, 70, 80, 105, "Brand Logo", "var(--primary-accent)", "var(--primary-glow)");
+  } else if (selectedTagHUD === "jewelry") {
+    drawHUDBox(120, height - 120, 10, 10, "Target target", "var(--primary-accent)", "var(--primary-glow)");
+  } else if (selectedTagHUD === "license") {
+    drawHUDBox(width / 2 - 20, 130, 40, 40, "Plate Match", "var(--primary-accent)", "var(--primary-glow)");
+  } else if (selectedTagHUD === "bikes") {
+    drawHUDBox(width / 2 - 40, height / 2 - 40, 80, 80, "Search: No Bicycle", "var(--primary-accent)", "var(--primary-glow)");
+  } else if (selectedTagHUD === "intoxicants") {
+    drawHUDBox(412, height - 130, 25, 45, "Intoxicant", "var(--danger-accent)", "var(--danger-glow)");
+  } else if (selectedTagHUD === "warnings") {
+    drawHUDBox(276, height - 165, 30, 80, "CRITICAL WARNING", "var(--danger-accent)", "var(--danger-glow)");
+  }
+}
+
+function drawTrackingHUDOverlays(width, height, video) {
+  drawCrosshairs(width, height);
+  drawHUDText(width, height, video);
+  
+  // Live Scanline overlay
+  ctx.fillStyle = "rgba(255, 255, 255, 0.02)";
+  ctx.fillRect(0, 0, width, height);
+}
+
+function drawCrosshairs(width, height) {
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.15)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(width / 2 - 15, height / 2);
+  ctx.lineTo(width / 2 + 15, height / 2);
+  ctx.moveTo(width / 2, height / 2 - 15);
+  ctx.lineTo(width / 2, height / 2 + 15);
+  ctx.stroke();
+}
+
+function drawHUDText(width, height, video) {
+  ctx.fillStyle = "rgba(255, 255, 255, 0.65)";
+  ctx.font = "9px monospace";
+  ctx.textAlign = "left";
+  
+  ctx.fillText("CAM_01 // STRIKE_ROOM", 20, height - 50);
+  ctx.fillText(`FPS: 30.00 // CODEC: H.264`, 20, height - 35);
+  
+  const startSec = video.timelineStartSec || 0;
+  const currentAbsoluteSec = startSec + currentTime;
+  const timeStr = formatAbsoluteTime(currentAbsoluteSec);
+  
+  ctx.textAlign = "right";
+  ctx.fillText(`TIME: ${timeStr}`, width - 20, height - 50);
+  ctx.fillText("DEC: 94.8% // THREAT: CRITICAL", width - 20, height - 35);
+}
+
+// ==========================================
+// Utility functions
+// ==========================================
+function togglePlay() {
+  const video = VIDEOS_DATABASE[activeVideoId];
+  if (!video) return;
+
+  isPlaying = !isPlaying;
+  if (dom.realVideoElement.src) {
+    if (isPlaying) {
+      dom.realVideoElement.play();
+    } else {
+      dom.realVideoElement.pause();
+    }
+  }
+  updatePlayStateUI();
+}
+
+function updatePlayStateUI() {
+  if (isPlaying) {
+    dom.playIcon.classList.add("hidden");
+    dom.pauseIcon.classList.remove("hidden");
+    dom.playbackStatusText.textContent = `Playing at ${playbackRate}x`;
+  } else {
+    dom.playIcon.classList.remove("hidden");
+    dom.pauseIcon.classList.add("hidden");
+    dom.playbackStatusText.textContent = "Paused";
+  }
+}
+
+function updateTimeUI(video) {
+  const currentFmt = formatSec(currentTime);
+  const totalFmt = formatSec(video.durationSec);
+  dom.timeCounter.textContent = `${currentFmt} / ${totalFmt}`;
+  
+  const pct = (currentTime / video.durationSec) * 100;
+  dom.scrubber.value = pct;
+  dom.scrubProgressBar.style.width = `${pct}%`;
+  dom.timelinePlayhead.style.left = `${pct}%`;
+  
+  const isBlackout = checkIfTimeInBlackout(video, pct);
+  if (isBlackout) {
+    dom.hudStatus.textContent = "STATUS: SIGNAL LOSS";
+    dom.hudStatus.style.color = "var(--danger-accent)";
+    dom.hudStatus.parentElement.style.borderColor = "rgba(255, 51, 75, 0.4)";
+  } else {
+    const threatPresent = activeTab === "objects" && (selectedTagHUD === "weapons" || selectedTagHUD === "intoxicants" || video.objects.some(obj => Math.abs(currentTime - obj.sec) < 1.5));
+    if (threatPresent) {
+      dom.hudStatus.textContent = "STATUS: THREAT FLAG";
+      dom.hudStatus.style.color = "var(--danger-accent)";
+      dom.hudStatus.parentElement.style.borderColor = "rgba(255, 51, 75, 0.4)";
+    } else {
+      dom.hudStatus.textContent = "STATUS: SECURE";
+      dom.hudStatus.style.color = "#22c55e";
+      dom.hudStatus.parentElement.style.borderColor = "rgba(34, 197, 94, 0.3)";
+    }
+  }
+}
+
+function checkIfTimeInBlackout(video, pct) {
+  return video.anomalies.timeJumps.some(block => {
+    return pct >= block.startPct && pct <= (block.startPct + block.widthPct);
+  });
+}
+
+function jumpToSec(seconds) {
+  const video = VIDEOS_DATABASE[activeVideoId];
+  if (!video) return;
+  
+  currentTime = Math.min(seconds, video.durationSec);
+  if (dom.realVideoElement.src) {
+    dom.realVideoElement.currentTime = currentTime;
+    dom.realVideoElement.play();
+  }
+  isPlaying = true;
+  updatePlayStateUI();
+  updateTimeUI(video);
+}
+
+function formatSec(seconds) {
+  const mins = Math.floor(seconds / 60);
+  const secs = Math.floor(seconds % 60);
+  return `${mins}:${secs < 10 ? '0' : ''}${secs}`;
+}
+
+function formatAbsoluteTime(totalSeconds) {
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = Math.floor(totalSeconds % 60);
+  const pad = (num) => String(num).padStart(2, "0");
+  return `${pad(hours)}:${pad(minutes)}:${pad(seconds)}`;
+}
+
+function formatDate(date) {
+  const pad = (num) => String(num).padStart(2, "0");
+  return `${pad(date.getDate())}/${pad(date.getMonth()+1)}/${String(date.getFullYear()).substring(2)}, ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
 }

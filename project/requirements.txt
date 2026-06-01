@@ -12,3 +12,6 @@ faiss-cpu==1.8.0.post1
 
 # Optional modules (pipeline gracefully falls back if missing)
 # face_recognition==1.3.0
+
+# Database drivers
+pymongo==4.7.2

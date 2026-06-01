@@ -1,4 +1,4 @@
-"""Scene reasoning via Ollama LLaMA3.2 Vision with mock fallback."""
+"""Scene reasoning via Ollama LLaMA3.2 Vision for anomaly verification."""
 
 from __future__ import annotations
 
@@ -14,8 +14,10 @@ from utils.config import OLLAMA_MODEL, OLLAMA_URL
 logger = logging.getLogger(__name__)
 
 PROMPT = (
-    "Analyze this CCTV frame and provide concise scene understanding. "
-    "Mention suspicious behavior if present. Respond with one short sentence."
+    "You are a forensic security analyst. Analyze this CCTV frame that was flagged "
+    "for an integrity anomaly (such as signal blackout, blur, or time jump). "
+    "Verify the presence of this anomaly, detail the scene characteristics, "
+    "and provide a concise description of your findings in one short sentence."
 )
 
 
@@ -24,16 +26,8 @@ def _encode_image(frame_path: str) -> str:
     return base64.b64encode(data).decode("utf-8")
 
 
-def describe_scene(frame_path: str, yolo_objects: List[str]) -> Dict:
-    """Use local Ollama VLM when available, otherwise return deterministic mock text."""
-    fallback = {
-        "vlm_description": (
-            f"Detected objects: {', '.join(yolo_objects) if yolo_objects else 'none visible'}. "
-            "VLM mock response because Ollama is unavailable."
-        ),
-        "vlm_source": "mock",
-    }
-
+def describe_scene(frame_path: str, reasons: List[str]) -> Dict:
+    """Use local Ollama LLaMA 3.2 Vision VLM to perform anomaly threat/tamper verification."""
     try:
         encoded = _encode_image(frame_path)
         payload = {
@@ -41,7 +35,7 @@ def describe_scene(frame_path: str, yolo_objects: List[str]) -> Dict:
             "messages": [
                 {
                     "role": "user",
-                    "content": PROMPT,
+                    "content": f"{PROMPT} Detected anomaly tags: {', '.join(reasons)}",
                     "images": [encoded],
                 }
             ],
@@ -51,8 +45,8 @@ def describe_scene(frame_path: str, yolo_objects: List[str]) -> Dict:
         resp.raise_for_status()
         message = resp.json().get("message", {}).get("content", "")
         if not message:
-            return fallback
+            raise RuntimeError("Ollama VLM returned an empty response")
         return {"vlm_description": message.strip(), "vlm_source": "ollama"}
     except Exception as exc:
-        logger.warning("Ollama unavailable, using mock response", extra={"error": str(exc)})
-        return fallback
+        logger.error("Ollama VLM failed under strict forensic constraints", extra={"error": str(exc)})
+        raise RuntimeError(f"Ollama vision service offline or failed: {exc}")
