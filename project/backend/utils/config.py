@@ -29,7 +29,7 @@ MONGO_URI = os.getenv("MONGO_URI", "mongodb://localhost:27017")
 MAX_SAMPLE_FRAMES = int(os.getenv("MAX_SAMPLE_FRAMES", "30"))
 FRAME_SAMPLING_STEP = int(os.getenv("FRAME_SAMPLING_STEP", "15"))
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434")
-OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "llama3.2-vision")
+OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "llama3.2-vision:latest")
 YOLO_MODEL_PATH = os.getenv("YOLO_MODEL_PATH", "")
 ANALYSIS_CLIP_DIR = DATA_DIR / "analysis_clips"
 
@@ -40,6 +40,8 @@ RUNNING_SPEED_THRESHOLD = float(os.getenv("RUNNING_SPEED_THRESHOLD", "180.0"))
 ANALYSIS_FRAME_STEP = int(os.getenv("ANALYSIS_FRAME_STEP", "8"))
 ANALYSIS_BATCH_SIZE = int(os.getenv("ANALYSIS_BATCH_SIZE", "32"))
 EVENT_PADDING_SECONDS = int(os.getenv("EVENT_PADDING_SECONDS", "5"))
+TRACK_CONFIDENCE_THRESHOLD = float(os.getenv("TRACK_CONFIDENCE_THRESHOLD", "0.4"))
+MIN_TRACK_FRAMES = int(os.getenv("MIN_TRACK_FRAMES", "3"))
 
 # Clock OCR config
 CLOCK_CROP_Y = float(os.getenv("CLOCK_CROP_Y", "0.10"))

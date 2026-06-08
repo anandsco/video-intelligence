@@ -28,15 +28,13 @@ from utils.config import (
     ANALYSIS_FRAME_STEP,
     EVENT_PADDING_SECONDS,
     CROWD_THRESHOLD,
-    LOITERING_THRESHOLD,
+    MIN_TRACK_FRAMES,
     RUNNING_SPEED_THRESHOLD,
+    TRACK_CONFIDENCE_THRESHOLD,
     YOLO_MODEL_PATH,
 )
 
 logger = logging.getLogger(__name__)
-
-DEFAULT_ROI = [(0.15, 0.2), (0.85, 0.2), (0.85, 0.85), (0.15, 0.85)]
-
 
 def _timestamp(seconds: float) -> str:
     seconds = max(0.0, float(seconds))
@@ -79,11 +77,6 @@ def _runtime_device() -> tuple[str, bool]:
     if torch is not None and torch.cuda.is_available():
         return "cuda:0", True
     return "cpu", False
-
-
-def _point_in_polygon(point: Tuple[float, float], polygon: List[Tuple[float, float]]) -> bool:
-    pts = np.array(polygon, dtype=np.float32)
-    return cv2.pointPolygonTest(pts, point, False) >= 0
 
 
 def _sample_frames(video_path: Path, start: float, end: float, sample_count: int = 12) -> List[Path]:
@@ -143,7 +136,6 @@ def analyze_video_events(
     event_records: List[SurveillanceEvent] = []
     event_id = 1
     frame_index = 0
-    tracker_created = False
 
     progress("Beginning frame processing")
     progress("Stage: detecting people")
@@ -199,6 +191,8 @@ def analyze_video_events(
                 box_tuple = tuple(map(float, xyxy))
                 track_id = int(box.id[0]) if getattr(box, "id", None) is not None else -1
                 confidence = float(box.conf[0]) if box.conf is not None else 0.0
+                if confidence < TRACK_CONFIDENCE_THRESHOLD:
+                    continue
                 if track_id < 0:
                     track_id = len(track_state) + 1
                 tracked_people.append(make_tracked_detection(track_id, box_tuple, confidence))
@@ -219,44 +213,24 @@ def analyze_video_events(
                     event_records[-1].people_count = max(event_records[-1].people_count or 0, person_count)
 
             for track in tracked_people:
-                center_x = track.centroid[0] / frame.shape[1]
-                center_y = track.centroid[1] / frame.shape[0]
-                in_roi = _point_in_polygon((center_x, center_y), DEFAULT_ROI)
                 state = track_state.setdefault(track.track_id, {
-                    "roi_enter": None,
-                    "loiter_start": None,
                     "running_start": None,
                     "previous_center": None,
                     "previous_timestamp": None,
+                    "seen_frames": 0,
+                    "first_seen": timestamp,
+                    "last_seen": timestamp,
+                    "intrusion_emitted": True,
+                    "loiter_emitted": True,
                 })
-                if in_roi and state["roi_enter"] is None:
-                    state["roi_enter"] = timestamp
-                    state["loiter_start"] = timestamp
-                    event_records.append(SurveillanceEvent(
-                        event_id=event_id,
-                        event="Restricted Area Intrusion",
-                        start_time=_timestamp(timestamp),
-                        end_time=_timestamp(timestamp + 1),
-                        person_id=track.track_id,
-                        confidence=max(0.85, min(0.99, track.confidence)),
-                    ))
-                    event_id += 1
-                if in_roi and state["loiter_start"] is not None and timestamp - state["loiter_start"] >= LOITERING_THRESHOLD:
-                    event_records.append(SurveillanceEvent(
-                        event_id=event_id,
-                        event="Loitering",
-                        start_time=_timestamp(state["loiter_start"]),
-                        end_time=_timestamp(timestamp),
-                        person_id=track.track_id,
-                        duration=int(timestamp - state["loiter_start"]),
-                    ))
-                    event_id += 1
-                    state["loiter_start"] = None
+                state["seen_frames"] += 1
+                state["last_seen"] = timestamp
                 if state["previous_center"] is not None and state["previous_timestamp"] is not None:
                     elapsed = max(1e-6, timestamp - state["previous_timestamp"])
-                    pixel_distance = math.dist(state["previous_center"], (center_x, center_y)) * max(frame.shape[0], frame.shape[1])
+                    current_center = track.centroid
+                    pixel_distance = math.dist(state["previous_center"], current_center)
                     speed = pixel_distance / elapsed
-                    if speed > RUNNING_SPEED_THRESHOLD:
+                    if speed > RUNNING_SPEED_THRESHOLD and state.get("running_emitted") is None and state["seen_frames"] >= MIN_TRACK_FRAMES:
                         if state["running_start"] is None:
                             state["running_start"] = timestamp
                     elif state["running_start"] is not None:
@@ -269,10 +243,11 @@ def analyze_video_events(
                         ))
                         event_id += 1
                         state["running_start"] = None
-                state["previous_center"] = (center_x, center_y)
+                        state["running_emitted"] = True
+                state["previous_center"] = track.centroid
                 state["previous_timestamp"] = timestamp
 
-            if frame_no % max(1, int(fps * 5)) == 0:
+            if frame_no % max(1, int(fps)) == 0:
                 progress(f"Processed frame {frame_no + 1}/{total_frames or '?'}")
                 progress(f"Stage: detecting people ({frame_no + 1}/{total_frames or '?'})")
 
@@ -294,7 +269,7 @@ def analyze_video_events(
         progress(f"Stage: sampling frames for {event.event}")
         frame_paths = _sample_frames(video_path, start_seconds, end_seconds)
         progress(f"Stage: generating description for {event.event}")
-        description = describe_event_frames(frame_paths[:16]) if frame_paths else "A surveillance event was detected."
+        description = describe_event_frames(frame_paths[:12]) if frame_paths else "A surveillance event was detected."
         event.clip_path = f"/analysis-clips/{clip_path.name}"
         event.description = description
         final_events.append(event)

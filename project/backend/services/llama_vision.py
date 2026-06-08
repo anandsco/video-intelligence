@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import logging
 from pathlib import Path
 from typing import Iterable, List
 
@@ -23,12 +24,18 @@ PROMPT = (
     "Return a concise incident report in one sentence."
 )
 
+logger = logging.getLogger(__name__)
+
 
 def _encode_image(path: Path) -> str:
     return base64.b64encode(path.read_bytes()).decode("utf-8")
 
 
 def describe_event_frames(frame_paths: Iterable[Path]) -> str:
+    frame_paths = list(frame_paths)
+    if not frame_paths:
+        return "A surveillance event was detected."
+
     images = [{"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{_encode_image(path)}"}} for path in frame_paths]
     payload = {
         "model": OLLAMA_MODEL,
@@ -43,4 +50,5 @@ def describe_event_frames(frame_paths: Iterable[Path]) -> str:
         data = response.json()
         return data.get("message", {}).get("content", "").strip() or "No descriptive output available."
     except Exception:
+        logger.exception("Llama vision description failed")
         return "A surveillance event was detected, but automated vision description was unavailable."
