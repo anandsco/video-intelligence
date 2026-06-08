@@ -1470,13 +1470,14 @@ function renderAnalysisEvents(events, video) {
 
   const filteredEvents = selectedPersonId ? events.filter((event) => event.person_id === selectedPersonId) : events;
   dom.eventSummary.textContent = selectedPersonId
-    ? `Showing events for ${personAliases[selectedPersonId] || `Person ${selectedPersonId}`}.`
-    : `Analysis complete. ${events.length} clear event(s) detected.`;
+    ? `Focused on ${personAliases[selectedPersonId] || `Person ${selectedPersonId}`}.`
+    : `Analysis complete. ${events.length} notable event${events.length === 1 ? "" : "s"} detected.`;
   dom.eventList.innerHTML = "";
 
   filteredEvents.forEach((event) => {
     const item = document.createElement("div");
     item.className = "event-item";
+    item.dataset.eventIndex = String(currentAnalysisEvents.indexOf(event));
     const title = event.event || "Event";
     const time = event.start_time || "--:--:--";
     const description = applyPersonAliasesToText(event.description || "A surveillance incident was detected.");
@@ -1487,7 +1488,7 @@ function renderAnalysisEvents(events, video) {
         <div class="${pillClass}">${title}</div>
         <div class="event-time">${time}</div>
       </div>
-      <div class="event-title">${event.person_id ? `Person ${event.person_id}` : "Area event"}</div>
+      <div class="event-title">${event.person_id ? (personAliases[event.person_id] || `Person ${event.person_id}`) : "Area event"}</div>
       <div class="event-description">${description}</div>
       <div class="event-meta-row">
         <span>${event.person_id ? `Person ${event.person_id}` : "Area-based event"}</span>
@@ -1531,7 +1532,7 @@ function renderAnalysisSummary(events, people) {
     <div class="summary-header">
       <div>
         <div class="summary-eyebrow">Analysis Summary</div>
-        <h3>${totalEvents} event${totalEvents === 1 ? "" : "s"} across ${totalPeople} tracked person${totalPeople === 1 ? "" : "s"}</h3>
+        <h3>${buildSummaryLead(events, people)}</h3>
       </div>
       <div class="summary-pill">${eventTypes.join(" • ") || "No events"}</div>
     </div>
@@ -1546,7 +1547,7 @@ function renderAnalysisSummary(events, people) {
       </div>
       <div class="summary-item">
         <span class="summary-label">Key finding</span>
-        <span class="summary-value">${buildKeyFinding()}</span>
+        <span class="summary-value">${buildKeyFinding(events, people)}</span>
       </div>
     </div>
   `;
@@ -1554,12 +1555,32 @@ function renderAnalysisSummary(events, people) {
   dom.eventPanel.insertBefore(card, dom.eventList);
 }
 
-function buildKeyFinding() {
-  const crowdEvent = currentAnalysisEvents.find((event) => event.event === "Crowd Formation");
-  const runningEvent = currentAnalysisEvents.find((event) => event.event === "Running Activity");
-  if (runningEvent && crowdEvent) return "Movement escalated into a crowd response";
+function buildSummaryLead(events, people) {
+  if (!events.length) return "No major incident was detected in this clip.";
+  const crowdEvent = events.find((event) => event.event === "Crowd Formation");
+  const runningEvent = events.find((event) => event.event === "Running Activity");
+  if (crowdEvent && runningEvent) {
+    return "A crowd gathered and movement escalated into running activity.";
+  }
+  if (crowdEvent) {
+    return `A crowd gathered in the scene${crowdEvent.people_count ? `, peaking at ${crowdEvent.people_count} people` : ""}.`;
+  }
+  if (runningEvent) {
+    return "Running movement was detected in the clip.";
+  }
+  if (people.length) {
+    return `Tracked ${people.length} person${people.length === 1 ? "" : "s"} for review.`;
+  }
+  return "A notable surveillance event was detected.";
+}
+
+function buildKeyFinding(events, people) {
+  const crowdEvent = events.find((event) => event.event === "Crowd Formation");
+  const runningEvent = events.find((event) => event.event === "Running Activity");
+  if (runningEvent && crowdEvent) return "Crowd activity and running were the main incidents";
   if (crowdEvent) return "Crowd activity was the main incident";
   if (runningEvent) return "Running activity was the main incident";
+  if (people.length) return "Tracked people were retained for review";
   return "No major incident detected";
 }
 
@@ -1583,10 +1604,14 @@ function renderPeopleList(people) {
       <button class="person-focus-btn" data-focus-id="${person.person_id}">Focus</button>
     `;
     personCard.querySelector(".person-name-input").addEventListener("input", (event) => {
-      personAliases[person.person_id] = event.target.value.trim() || `Person ${person.person_id}`;
-      renderAnalysisEvents(currentAnalysisEvents, VIDEOS_DATABASE[activeVideoId]);
+      const alias = event.target.value.trim() || `Person ${person.person_id}`;
+      personAliases[person.person_id] = alias;
+      updatePersonAliasesInPlace(person.person_id, alias);
+      updateRenderedEventDescriptions();
+      updateSummaryCard();
     });
-    personCard.querySelector(".person-focus-btn").addEventListener("click", () => {
+    personCard.querySelector(".person-focus-btn").addEventListener("click", (event) => {
+      event.stopPropagation();
       selectedPersonId = selectedPersonId === person.person_id ? null : person.person_id;
       renderAnalysisEvents(currentAnalysisEvents, VIDEOS_DATABASE[activeVideoId]);
     });
@@ -1597,6 +1622,50 @@ function renderPeopleList(people) {
     });
     dom.peopleList.appendChild(personCard);
   });
+}
+
+function updatePersonAliasesInPlace(personId, alias) {
+  if (!dom.peopleList) return;
+  const card = Array.from(dom.peopleList.querySelectorAll(".person-chip")).find((node) =>
+    node.querySelector(`.person-name-input[data-person-id="${personId}"]`)
+  );
+  if (!card) return;
+  const input = card.querySelector(".person-name-input");
+  const avatar = card.querySelector(".person-avatar");
+  if (input && document.activeElement !== input) {
+    input.value = alias;
+  }
+  if (avatar) {
+    avatar.textContent = alias.length > 2 ? alias.slice(0, 2).toUpperCase() : alias.toUpperCase();
+  }
+}
+
+function updateRenderedEventDescriptions() {
+  if (!dom.eventList) return;
+  dom.eventList.querySelectorAll(".event-item").forEach((item) => {
+    const eventIndex = Number(item.dataset.eventIndex);
+    const event = currentAnalysisEvents[eventIndex];
+    if (!event) return;
+    const titleNode = item.querySelector(".event-title");
+    const descriptionNode = item.querySelector(".event-description");
+    const metaNode = item.querySelector(".event-meta-row span:first-child");
+    if (event.person_id) {
+      const alias = personAliases[event.person_id] || `Person ${event.person_id}`;
+      if (titleNode) titleNode.textContent = alias;
+      if (metaNode) metaNode.textContent = alias;
+    }
+    if (descriptionNode) descriptionNode.textContent = applyPersonAliasesToText(event.description || "A surveillance incident was detected.");
+  });
+}
+
+function updateSummaryCard() {
+  const summaryCard = document.getElementById("analysisSummaryCard");
+  if (!summaryCard) return;
+  const title = summaryCard.querySelector(".summary-header h3");
+  const key = summaryCard.querySelector(".summary-value");
+  const people = (VIDEOS_DATABASE[activeVideoId]?.analysisResult?.persons || []);
+  if (title) title.textContent = buildSummaryLead(currentAnalysisEvents, people);
+  if (key) key.textContent = buildKeyFinding(currentAnalysisEvents, people);
 }
 
 function openEventModal(event) {

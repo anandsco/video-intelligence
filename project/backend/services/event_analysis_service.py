@@ -109,6 +109,46 @@ def _clip_event(video_path: Path, event_id: int, start: float, end: float) -> Pa
     return clip_path
 
 
+def _build_summary(events: List[SurveillanceEvent], persons: List[Dict[str, str | float]]) -> str:
+    if not events:
+        return "No major incident was detected in the video."
+
+    event_types = [event.event for event in events]
+    crowd_count = max((event.people_count or 0) for event in events if event.event == "Crowd Formation") if any(event.event == "Crowd Formation" for event in events) else 0
+    running_count = sum(1 for event in events if event.event == "Running Activity")
+    unique_people = len(persons)
+
+    if crowd_count and running_count:
+        return f"A crowd formed in the scene, and running activity was detected during the same clip."
+    if crowd_count:
+        return f"A crowd formed in the scene, peaking at about {crowd_count} people."
+    if running_count:
+        return f"Running activity was detected in the clip."
+    if unique_people:
+        return f"{unique_people} person{'s' if unique_people != 1 else ''} were tracked in the clip."
+
+    return f"Events detected: {', '.join(sorted(set(event_types)))}."
+
+
+def _merge_event(event_records: List[SurveillanceEvent], event_name: str, timestamp: float, event_id: int, *, duration: float = 1.0, person_id: int | None = None, people_count: int | None = None, merge_gap: float = 1.5) -> int:
+    last_event = next((event for event in reversed(event_records) if event.event == event_name and event.person_id == person_id), None)
+    if last_event and _parse_timestamp(last_event.end_time) >= timestamp - merge_gap:
+        last_event.end_time = _timestamp(max(timestamp, _parse_timestamp(last_event.end_time)))
+        if people_count is not None:
+            last_event.people_count = max(last_event.people_count or 0, people_count)
+        return event_id
+
+    event_records.append(SurveillanceEvent(
+        event_id=event_id,
+        event=event_name,
+        start_time=_timestamp(timestamp),
+        end_time=_timestamp(timestamp + duration),
+        person_id=person_id,
+        people_count=people_count,
+    ))
+    return event_id + 1
+
+
 def analyze_video_events(
     video_id: str,
     filename: str,
@@ -136,6 +176,7 @@ def analyze_video_events(
     event_records: List[SurveillanceEvent] = []
     event_id = 1
     frame_index = 0
+    crowd_state = {"start": None, "last_seen": None, "peak": 0}
 
     progress("Beginning frame processing")
     progress("Stage: detecting people")
@@ -199,19 +240,25 @@ def analyze_video_events(
 
             person_count = len(tracked_people)
             if person_count > CROWD_THRESHOLD:
-                last_crowd = next((event for event in reversed(event_records) if event.event == "Crowd Formation"), None)
-                if not last_crowd or _parse_timestamp(last_crowd.end_time) < timestamp - 1.0:
-                    event_records.append(SurveillanceEvent(
-                        event_id=event_id,
-                        event="Crowd Formation",
-                        start_time=_timestamp(timestamp),
-                        end_time=_timestamp(timestamp + 1),
-                        people_count=person_count,
-                    ))
-                    event_id += 1
+                if crowd_state["start"] is None:
+                    crowd_state["start"] = timestamp
+                    crowd_state["peak"] = person_count
+                crowd_state["last_seen"] = timestamp
+                crowd_state["peak"] = max(crowd_state["peak"], person_count)
+            elif crowd_state["start"] is not None:
+                if crowd_state["last_seen"] is not None and timestamp - crowd_state["last_seen"] <= 2.0:
+                    crowd_state["last_seen"] = timestamp
                 else:
-                    last_crowd.end_time = _timestamp(timestamp)
-                    last_crowd.people_count = max(last_crowd.people_count or 0, person_count)
+                    if crowd_state["last_seen"] is not None and crowd_state["peak"] >= CROWD_THRESHOLD + 1:
+                        event_id = _merge_event(
+                            event_records,
+                            "Crowd Formation",
+                            crowd_state["start"],
+                            event_id,
+                            duration=max(1.0, crowd_state["last_seen"] - crowd_state["start"]),
+                            people_count=crowd_state["peak"],
+                        )
+                    crowd_state = {"start": None, "last_seen": None, "peak": 0}
 
             for track in tracked_people:
                 state = track_state.setdefault(track.track_id, {
@@ -234,16 +281,17 @@ def analyze_video_events(
                         if state["running_start"] is None:
                             state["running_start"] = timestamp
                     elif state["running_start"] is not None and speed <= RUNNING_SPEED_THRESHOLD:
-                        event_records.append(SurveillanceEvent(
-                            event_id=event_id,
-                            event="Running Activity",
-                            start_time=_timestamp(state["running_start"]),
-                            end_time=_timestamp(timestamp),
-                            person_id=track.track_id,
-                        ))
-                        event_id += 1
+                        if timestamp - state["running_start"] >= 0.5:
+                            event_id = _merge_event(
+                                event_records,
+                                "Running Activity",
+                                state["running_start"],
+                                event_id,
+                                duration=max(0.5, timestamp - state["running_start"]),
+                                person_id=track.track_id,
+                            )
+                            state["running_emitted"] = True
                         state["running_start"] = None
-                        state["running_emitted"] = True
                 state["previous_center"] = track.centroid
                 state["previous_timestamp"] = timestamp
 
@@ -252,6 +300,27 @@ def analyze_video_events(
                 progress(f"Stage: detecting people ({frame_no + 1}/{total_frames or '?'})")
 
     capture.release()
+
+    if crowd_state["start"] is not None and crowd_state["last_seen"] is not None and crowd_state["peak"] >= CROWD_THRESHOLD + 1:
+        event_id = _merge_event(
+            event_records,
+            "Crowd Formation",
+            crowd_state["start"],
+            event_id,
+            duration=max(1.0, crowd_state["last_seen"] - crowd_state["start"]),
+            people_count=crowd_state["peak"],
+        )
+
+    for track_id, state in track_state.items():
+        if state.get("running_start") is not None and state.get("running_emitted") is None:
+            event_id = _merge_event(
+                event_records,
+                "Running Activity",
+                state["running_start"],
+                event_id,
+                duration=max(0.5, (state.get("last_seen") or state["running_start"]) - state["running_start"]),
+                person_id=track_id,
+            )
 
     # Consolidate and enrich events with clips and descriptions.
     progress("Stage: building event clips")
@@ -284,7 +353,8 @@ def analyze_video_events(
             })
             seen_people[event.person_id]["end_time"] = event.end_time
 
-    summary = f"Detected {len(final_events)} surveillance events across the video."
+    persons = list(seen_people.values())
+    summary = _build_summary(final_events, persons)
     result = EventAnalysisResult(
         video_id=video_id,
         filename=filename,
@@ -294,7 +364,8 @@ def analyze_video_events(
         summary=summary,
     )
     result_dict = result.to_dict()
-    result_dict["persons"] = list(seen_people.values())
+    result_dict["persons"] = persons
+    result_dict["summary"] = summary
     update_analysis_job(video_id, "completed", summary=summary, result=result_dict)
     progress("Analysis complete")
     return result_dict
