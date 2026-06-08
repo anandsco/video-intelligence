@@ -1358,7 +1358,7 @@ async function analyzeEventsForCurrentVideo() {
   formData.append("video", video.sourceFile, video.filename);
 
   try {
-    const response = await fetch("http://127.0.0.1:5001/analyze-events", {
+    const response = await fetch("/analyze-events", {
       method: "POST",
       body: formData
     });
@@ -1377,7 +1377,7 @@ async function analyzeEventsForCurrentVideo() {
 async function pollAnalysis(videoId, video) {
   const start = Date.now();
   while (Date.now() - start < 1000 * 60 * 60 * 3) {
-    const response = await fetch(`http://127.0.0.1:5001/analysis/${videoId}`);
+    const response = await fetch(`/analysis/${videoId}`);
     const payload = await response.json();
     if (!response.ok) throw new Error(payload.error || "Unable to fetch analysis");
 
