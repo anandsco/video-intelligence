@@ -1487,7 +1487,7 @@ function renderAnalysisEvents(events, video) {
     const pillClass = `event-pill ${event.event === "Crowd Formation" ? "pill-warm" : (event.event === "Running Activity" || event.event === "Physical Altercation") ? "pill-danger" : "pill-cool"}`;
     
     const isPerson = !!event.person_id;
-    const nameLabel = isPerson ? (personAliases[event.person_id] || `Person ${event.person_id}`) : "Crowd / Area Event";
+    const nameLabel = isPerson ? applyPersonAliasesToText(personAliases[event.person_id] || `Person ${event.person_id}`) : "Crowd / Area Event";
     
     const subjectsHtml = `
       <div class="event-subjects-detail">
@@ -1795,7 +1795,7 @@ function renderPeopleList(people) {
     const isFocused = (selectedPersonId == person.person_id);
     personCard.className = `person-chip ${isFocused ? "active" : ""}`;
     
-    const aliasValue = personAliases[person.person_id] || person.label;
+    const aliasValue = applyPersonAliasesToText(personAliases[person.person_id] || person.label);
     const initialLetter = aliasValue.trim().slice(0, 2).toUpperCase();
     
     personCard.innerHTML = `
@@ -1855,7 +1855,7 @@ function updateRenderedEventDescriptions() {
     const descriptionNode = item.querySelector(".event-description");
     const metaNode = item.querySelector(".event-meta-row span:first-child");
     if (event.person_id) {
-      const alias = personAliases[event.person_id] || `Person ${event.person_id}`;
+      const alias = applyPersonAliasesToText(personAliases[event.person_id] || `Person ${event.person_id}`);
       if (titleNode) titleNode.textContent = alias;
       if (metaNode) metaNode.textContent = alias;
     }

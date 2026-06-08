@@ -15,7 +15,7 @@ class SurveillanceEvent:
     description: str = ""
     clip_path: str = ""
     confidence: float | None = None
-    person_id: int | None = None
+    person_id: int | str | None = None
     duration: int | None = None
     people_count: int | None = None
     roi_name: str | None = None

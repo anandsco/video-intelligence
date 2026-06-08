@@ -440,7 +440,7 @@ def analyze_video_events(
                             state["start_time"],
                             event_id,
                             duration=max(0.5, duration),
-                            person_id=pair[0],
+                            person_id=f"{pair[0]} & Person {pair[1]}",
                             people_count=2
                         )
                         state["emitted"] = True
@@ -532,7 +532,7 @@ def analyze_video_events(
                     state["start_time"],
                     event_id,
                     duration=max(0.5, duration),
-                    person_id=pair[0],
+                    person_id=f"{pair[0]} & Person {pair[1]}",
                     people_count=2
                 )
 
@@ -672,8 +672,14 @@ def analyze_video_events(
             if threat_detected:
                 detailed_desc += f"CRITICAL INCIDENT ALERT: {threat_reason} "
         elif event.event == "Physical Altercation":
+            involved_str = f"Person {event.person_id}"
+            if isinstance(event.person_id, str) and " & " in event.person_id:
+                involved_str = f"Person {event.person_id}"
+            else:
+                involved_str = f"Person {event.person_id} and another subject"
+                
             detailed_desc = (
-                f"A physical altercation was detected involving Person {event.person_id} and another subject. "
+                f"A physical altercation was detected involving {involved_str}. "
                 f"Close contact and bounding box overlap began at {event.start_time} and lasted for {duration:.2f} seconds "
                 f"until {event.end_time}. "
             )

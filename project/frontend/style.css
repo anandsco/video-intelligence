@@ -365,7 +365,7 @@ input[type="checkbox"]:checked + .checkbox-custom::after {
    ========================================== */
 .dashboard-main {
   display: grid;
-  grid-template-columns: 310px 1fr 310px;
+  grid-template-columns: 310px 1fr;
   gap: 16px;
   align-items: stretch;
 }
@@ -1200,65 +1200,165 @@ input[type="checkbox"]:checked + .checkbox-custom::after {
 .event-modal {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.7);
+  background: rgba(4, 5, 10, 0.85);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
   display: flex;
   justify-content: center;
   align-items: center;
-  z-index: 40;
-  padding: 20px;
+  z-index: 1000;
+  padding: 24px;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.3s ease, visibility 0.3s ease;
+}
+
+.event-modal:not(.hidden) {
+  opacity: 1;
+  visibility: visible;
 }
 
 .event-modal-content {
-  width: min(900px, 100%);
-  background: var(--panel-bg);
-  border: 1px solid var(--panel-border);
-  border-radius: 18px;
-  padding: 22px;
-  box-shadow: var(--panel-shadow);
+  width: min(1000px, 100%);
+  background: rgba(21, 24, 41, 0.95);
+  border: 1px solid rgba(99, 102, 241, 0.2);
+  border-radius: 24px;
+  padding: 28px;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5), 0 0 40px rgba(99, 102, 241, 0.1);
   position: relative;
+  transform: scale(0.95);
+  transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.event-modal:not(.hidden) .event-modal-content {
+  transform: scale(1);
 }
 
 .modal-close-btn {
   position: absolute;
-  top: 14px;
-  right: 16px;
-  background: transparent;
-  border: none;
+  top: 18px;
+  right: 18px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--panel-border);
   color: var(--text-muted);
-  font-size: 28px;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   cursor: pointer;
+  transition: all 0.2s ease;
 }
 
-.event-modal-eyebrow {
-  color: var(--primary-accent);
-  font-size: 12px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.12em;
+.modal-close-btn:hover {
+  background: var(--danger-bg-tint);
+  border-color: var(--danger-accent);
+  color: var(--danger-accent);
+  transform: rotate(90deg);
 }
 
-.event-modal-content h3 {
-  font-family: var(--font-display);
-  font-size: 28px;
-  margin-top: 8px;
+.event-modal-grid {
+  display: grid;
+  grid-template-columns: 1.2fr 1.0fr;
+  gap: 24px;
+  align-items: start;
 }
 
-.event-modal-meta {
-  margin-top: 6px;
-  color: var(--text-muted);
+@media (max-width: 768px) {
+  .event-modal-grid {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
 }
 
-.event-modal-description {
-  margin-top: 14px;
-  font-size: 15px;
-  line-height: 1.6;
+.event-modal-media {
+  width: 100%;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid var(--panel-border);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+  background: #000;
 }
 
 #eventClipPlayer {
   width: 100%;
-  margin-top: 18px;
+  aspect-ratio: 16/9;
+  display: block;
+  object-fit: contain;
   border-radius: 12px;
-  background: #000;
+}
+
+.event-modal-info {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-width: 0;
+}
+
+.event-modal-eyebrow {
+  color: var(--primary-accent);
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  margin-bottom: 4px;
+}
+
+.event-modal-info h3 {
+  font-family: var(--font-display);
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--text-main);
+  margin-bottom: 12px;
+  margin-top: 4px;
+}
+
+.event-modal-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.event-meta-badge {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--panel-border);
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 500;
+  padding: 6px 12px;
+  border-radius: 30px;
+  display: flex;
+  align-items: center;
+}
+
+.event-meta-badge.duration {
+  border-color: rgba(99, 102, 241, 0.2);
+  color: var(--primary-accent);
+  background: var(--primary-bg-tint);
+}
+
+.event-meta-badge:empty {
+  display: none !important;
+}
+
+.event-modal-desc-wrapper {
+  background: rgba(0, 0, 0, 0.2);
+  border: 1px solid var(--panel-border);
+  border-radius: 12px;
+  padding: 14px;
+  max-height: 250px;
+  overflow-y: auto;
+}
+
+.event-modal-description {
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--text-main);
+  margin: 0;
+  white-space: pre-wrap;
 }
 
 /* CCTV effect scan line */
