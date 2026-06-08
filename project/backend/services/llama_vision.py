@@ -36,11 +36,14 @@ def describe_event_frames(frame_paths: Iterable[Path]) -> str:
     if not frame_paths:
         return "A surveillance event was detected."
 
-    images = [{"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{_encode_image(path)}"}} for path in frame_paths]
     payload = {
         "model": OLLAMA_MODEL,
         "messages": [
-            {"role": "user", "content": PROMPT, "images": [item["image_url"]["url"] for item in images]},
+            {
+                "role": "user",
+                "content": PROMPT,
+                "images": [_encode_image(path) for path in frame_paths],
+            },
         ],
         "stream": False,
     }

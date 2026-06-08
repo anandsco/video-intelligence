@@ -220,8 +220,7 @@ def analyze_video_events(
                     "seen_frames": 0,
                     "first_seen": timestamp,
                     "last_seen": timestamp,
-                    "intrusion_emitted": True,
-                    "loiter_emitted": True,
+                    "running_emitted": None,
                 })
                 state["seen_frames"] += 1
                 state["last_seen"] = timestamp
