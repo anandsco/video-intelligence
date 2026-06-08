@@ -36,6 +36,132 @@ from utils.config import (
 
 logger = logging.getLogger(__name__)
 
+
+class CustomTracker:
+    """A custom bounding box tracker using IoU and centroid distance fallback."""
+
+    def __init__(self, iou_threshold: float = 0.15, max_lost_frames: int = 15, max_distance: float = 120.0):
+        self.iou_threshold = iou_threshold
+        self.max_lost_frames = max_lost_frames
+        self.max_distance = max_distance
+        self.next_id = 1
+        self.tracks: List[Dict] = []
+
+    def _calculate_iou(self, box1: Tuple[float, float, float, float], box2: Tuple[float, float, float, float]) -> float:
+        x_min = max(box1[0], box2[0])
+        y_min = max(box1[1], box2[1])
+        x_max = min(box1[2], box2[2])
+        y_max = min(box1[3], box2[3])
+
+        if x_max <= x_min or y_max <= y_min:
+            return 0.0
+
+        intersection_area = (x_max - x_min) * (y_max - y_min)
+        area1 = (box1[2] - box1[0]) * (box1[3] - box1[1])
+        area2 = (box2[2] - box2[0]) * (box2[3] - box2[1])
+
+        union_area = area1 + area2 - intersection_area
+        if union_area <= 0.0:
+            return 0.0
+
+        return float(intersection_area / union_area)
+
+    def update(self, detections: List[Tuple[Tuple[float, float, float, float], float]]) -> List[Dict]:
+        """Update tracks with new detections and return active tracks."""
+        det_list = []
+        for box, conf in detections:
+            cx = (box[0] + box[2]) / 2.0
+            cy = (box[1] + box[3]) / 2.0
+            det_list.append({
+                "box": box,
+                "centroid": (cx, cy),
+                "confidence": conf,
+                "matched": False
+            })
+
+        # Step 1: Match by IoU
+        iou_matches = []
+        for t_idx, track in enumerate(self.tracks):
+            for d_idx, det in enumerate(det_list):
+                iou = self._calculate_iou(track["box"], det["box"])
+                if iou >= self.iou_threshold:
+                    iou_matches.append((iou, t_idx, d_idx))
+
+        iou_matches.sort(key=lambda x: x[0], reverse=True)
+
+        matched_tracks = set()
+        matched_dets = set()
+
+        for iou, t_idx, d_idx in iou_matches:
+            if t_idx in matched_tracks or d_idx in matched_dets:
+                continue
+            track = self.tracks[t_idx]
+            det = det_list[d_idx]
+            track["box"] = det["box"]
+            track["centroid"] = det["centroid"]
+            track["confidence"] = det["confidence"]
+            track["lost_count"] = 0
+            det["matched"] = True
+            matched_tracks.add(t_idx)
+            matched_dets.add(d_idx)
+
+        # Step 2: Match by centroid distance fallback
+        dist_matches = []
+        for t_idx, track in enumerate(self.tracks):
+            if t_idx in matched_tracks:
+                continue
+            for d_idx, det in enumerate(det_list):
+                if det["matched"]:
+                    continue
+                dist = math.dist(track["centroid"], det["centroid"])
+                if dist <= self.max_distance:
+                    dist_matches.append((dist, t_idx, d_idx))
+
+        dist_matches.sort(key=lambda x: x[0])
+
+        for dist, t_idx, d_idx in dist_matches:
+            if t_idx in matched_tracks or d_idx in matched_dets:
+                continue
+            track = self.tracks[t_idx]
+            det = det_list[d_idx]
+            track["box"] = det["box"]
+            track["centroid"] = det["centroid"]
+            track["confidence"] = det["confidence"]
+            track["lost_count"] = 0
+            det["matched"] = True
+            matched_tracks.add(t_idx)
+            matched_dets.add(d_idx)
+
+        # Step 3: Handle active and lost tracks
+        active_this_frame = []
+        keep_tracks = []
+        for t_idx, track in enumerate(self.tracks):
+            if t_idx in matched_tracks:
+                keep_tracks.append(track)
+                active_this_frame.append(track)
+            else:
+                track["lost_count"] += 1
+                if track["lost_count"] <= self.max_lost_frames:
+                    keep_tracks.append(track)
+
+        # Step 4: Handle new detections
+        for det in det_list:
+            if not det["matched"]:
+                new_track = {
+                    "id": self.next_id,
+                    "box": det["box"],
+                    "centroid": det["centroid"],
+                    "confidence": det["confidence"],
+                    "lost_count": 0
+                }
+                self.next_id += 1
+                keep_tracks.append(new_track)
+                active_this_frame.append(new_track)
+
+        self.tracks = keep_tracks
+        return active_this_frame
+
+
 def _timestamp(seconds: float) -> str:
     seconds = max(0.0, float(seconds))
     whole_seconds = int(seconds)
@@ -190,7 +316,6 @@ def analyze_video_events(
 
     progress("Loading event analysis model")
     model = _load_model()
-    tracker_cfg = "botsort.yaml"
     device, use_half = _runtime_device()
     capture = cv2.VideoCapture(str(video_path))
     if not capture.isOpened():
@@ -208,6 +333,7 @@ def analyze_video_events(
     event_id = 1
     frame_index = 0
     crowd_state = {"start": None, "last_seen": None, "peak": 0}
+    tracker = CustomTracker(iou_threshold=0.15, max_lost_frames=15, max_distance=120.0)
 
     progress("Beginning frame processing")
     progress("Stage: detecting people")
@@ -231,22 +357,18 @@ def analyze_video_events(
 
         for frame, frame_no in zip(batch_frames, batch_indices):
             try:
-                results = model.track(
+                results = model.predict(
                     frame,
                     verbose=False,
-                    persist=True,
-                    tracker=tracker_cfg,
                     device=device,
                     half=use_half,
                     conf=0.25,
                     imgsz=640,
                 )
             except Exception:
-                results = model.track(
+                results = model.predict(
                     frame,
                     verbose=False,
-                    persist=True,
-                    tracker=tracker_cfg,
                     device=device,
                     half=use_half,
                     conf=0.25,
@@ -254,26 +376,31 @@ def analyze_video_events(
                 )
             result = results[0]
             timestamp = frame_no / fps
-            tracked_people = []
+            
+            # Extract detections for person class (0)
+            detections = []
             for box in result.boxes:
                 cls_id = int(box.cls[0]) if box.cls is not None else -1
                 if cls_id != 0:
                     continue
                 xyxy = box.xyxy[0].tolist()
                 box_tuple = tuple(map(float, xyxy))
-                track_id = int(box.id[0]) if getattr(box, "id", None) is not None else -1
                 confidence = float(box.conf[0]) if box.conf is not None else 0.0
                 if confidence < TRACK_CONFIDENCE_THRESHOLD:
                     continue
-                if track_id < 0:
-                    track_id = len(track_state) + 1
-                
-                # Map tracking ID to a clean sequential person ID (1, 2, 3...)
+                detections.append((box_tuple, confidence))
+            
+            # Update custom tracker
+            active_tracks = tracker.update(detections)
+            
+            tracked_people = []
+            for track in active_tracks:
+                track_id = track["id"]
                 if track_id not in track_id_map:
                     track_id_map[track_id] = len(track_id_map) + 1
                 seq_id = track_id_map[track_id]
                 
-                tracked_people.append(make_tracked_detection(seq_id, box_tuple, confidence))
+                tracked_people.append(make_tracked_detection(seq_id, track["box"], track["confidence"]))
 
             # Calculate bounding box overlaps in this frame to detect brawls or physical altercation
             active_overlaps = set()
