@@ -339,9 +339,44 @@ def analyze_video_events(
         progress(f"Stage: sampling frames for {event.event}")
         frame_paths = _sample_frames(video_path, start_seconds, end_seconds)
         progress(f"Stage: generating description for {event.event}")
-        description = describe_event_frames(frame_paths[:12]) if frame_paths else "A surveillance event was detected."
+        vlm_desc = describe_event_frames(frame_paths[:12]) if frame_paths else ""
+        duration = max(0.5, end_seconds - start_seconds)
+        event.duration = int(round(duration))
+        
+        if event.event == "Running Activity":
+            detailed_desc = (
+                f"Subject Person {event.person_id} was observed running. "
+                f"The subject initiated rapid movement at {event.start_time}, sustaining the activity for {duration:.2f} seconds "
+                f"until {event.end_time}. "
+            )
+            if vlm_desc and "unavailable" not in vlm_desc.lower() and "detected" not in vlm_desc.lower():
+                detailed_desc += f"Visual analysis confirms: {vlm_desc.strip()}"
+            else:
+                detailed_desc += (
+                    "Velocity calculations indicate that the tracking speed exceeded the normal walking baseline, "
+                    "suggesting urgent movement, panic, or evasive behavior."
+                )
+        elif event.event == "Crowd Formation":
+            detailed_desc = (
+                f"A significant group assembly of approximately {event.people_count} individuals was detected gathering. "
+                f"The crowd began forming at {event.start_time} and persisted until {event.end_time} "
+                f"(total duration: {duration:.2f} seconds). "
+            )
+            if vlm_desc and "unavailable" not in vlm_desc.lower() and "detected" not in vlm_desc.lower():
+                detailed_desc += f"Visual analysis confirms: {vlm_desc.strip()}"
+            else:
+                detailed_desc += (
+                    "The localized density of pedestrians exceeded the safety baseline crowd threshold, "
+                    "warranting security verification to ensure pathway access and monitor behavior."
+                )
+        else:
+            if vlm_desc:
+                detailed_desc = vlm_desc
+            else:
+                detailed_desc = f"A notable surveillance event ({event.event}) was detected in the video stream."
+
         event.clip_path = f"/analysis-clips/{clip_path.name}"
-        event.description = description
+        event.description = detailed_desc
         final_events.append(event)
         store_analysis_event(video_id, event.to_dict())
         if event.person_id is not None:

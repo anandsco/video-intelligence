@@ -810,11 +810,76 @@ input[type="checkbox"]:checked + .checkbox-custom::after {
   border-radius: 999px;
   padding: 7px 10px;
   cursor: pointer;
+  transition: all 0.2s ease;
 }
 
 .person-focus-btn:hover {
   color: var(--primary-accent);
   border-color: var(--primary-accent);
+}
+
+.person-focus-btn.focused-active {
+  background: var(--primary-accent);
+  color: #ffffff;
+  border-color: var(--primary-accent);
+  box-shadow: 0 0 10px var(--primary-glow);
+  font-weight: 600;
+}
+
+.person-focus-btn.focused-active:hover {
+  background: var(--primary-hover);
+  border-color: var(--primary-hover);
+}
+
+/* Event Involved Subjects styling */
+.event-subjects-detail {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0;
+  padding: 8px 12px;
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid var(--panel-border);
+  border-radius: 8px;
+}
+
+.subjects-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.subject-badge-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 6px;
+}
+
+.badge-person {
+  background: var(--primary-bg-tint);
+  color: var(--primary-accent);
+  border: 1px solid rgba(99, 102, 241, 0.2);
+}
+
+.badge-crowd {
+  background: var(--danger-bg-tint);
+  color: var(--danger-accent);
+  border: 1px solid rgba(255, 51, 75, 0.2);
+}
+
+.avatar-dot {
+  width: 6px;
+  height: 6px;
+  background-color: var(--primary-accent);
+  border-radius: 50%;
+  display: inline-block;
+  box-shadow: 0 0 6px var(--primary-glow);
 }
 
 .event-summary {

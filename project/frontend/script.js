@@ -1296,7 +1296,9 @@ function updateTimeUI(video) {
   const pct = (currentTime / video.durationSec) * 100;
   dom.scrubber.value = pct;
   dom.scrubProgressBar.style.width = `${pct}%`;
-  dom.timelinePlayhead.style.left = `${pct}%`;
+  if (dom.timelinePlayhead) {
+    dom.timelinePlayhead.style.left = `${pct}%`;
+  }
   
   const isBlackout = checkIfTimeInBlackout(video, pct);
   if (isBlackout) {
@@ -1448,7 +1450,7 @@ function updateAnalysisProgressUI(percent, label) {
 
 function renderAnalysisEvents(events, video) {
   const people = (video?.analysisResult?.persons || events.reduce((acc, event) => {
-    if (event.person_id && !acc.some((person) => person.person_id === event.person_id)) {
+    if (event.person_id && !acc.some((person) => person.person_id == event.person_id)) {
       acc.push({
         person_id: event.person_id,
         label: personAliases[event.person_id] || `Person ${event.person_id}`,
@@ -1468,7 +1470,7 @@ function renderAnalysisEvents(events, video) {
     return;
   }
 
-  const filteredEvents = selectedPersonId ? events.filter((event) => event.person_id === selectedPersonId) : events;
+  const filteredEvents = selectedPersonId ? events.filter((event) => event.person_id == selectedPersonId) : events;
   dom.eventSummary.textContent = selectedPersonId
     ? `Focused on ${personAliases[selectedPersonId] || `Person ${selectedPersonId}`}.`
     : `Analysis complete. ${events.length} notable event${events.length === 1 ? "" : "s"} detected.`;
@@ -1483,16 +1485,31 @@ function renderAnalysisEvents(events, video) {
     const description = applyPersonAliasesToText(event.description || "A surveillance incident was detected.");
     const duration = event.duration ? `${event.duration} seconds` : `${event.start_time || ""} - ${event.end_time || ""}`;
     const pillClass = `event-pill ${event.event === "Crowd Formation" ? "pill-warm" : event.event === "Running Activity" ? "pill-danger" : "pill-cool"}`;
+    
+    const isPerson = !!event.person_id;
+    const nameLabel = isPerson ? (personAliases[event.person_id] || `Person ${event.person_id}`) : "Crowd / Area Event";
+    
+    const subjectsHtml = `
+      <div class="event-subjects-detail">
+        <span class="subjects-label">Involved Subject:</span>
+        <span class="subject-badge-value ${isPerson ? 'badge-person' : 'badge-crowd'}">
+          ${isPerson ? `<span class="avatar-dot"></span>` : ''}
+          ${nameLabel}
+        </span>
+      </div>
+    `;
+
     item.innerHTML = `
       <div class="event-topline">
         <div class="${pillClass}">${title}</div>
         <div class="event-time">${time}</div>
       </div>
-      <div class="event-title">${event.person_id ? (personAliases[event.person_id] || `Person ${event.person_id}`) : "Area event"}</div>
+      <div class="event-title">${nameLabel}</div>
+      ${subjectsHtml}
       <div class="event-description">${description}</div>
       <div class="event-meta-row">
-        <span>${event.person_id ? `Person ${event.person_id}` : "Area-based event"}</span>
-        <span>${duration}</span>
+        <span>Involved: ${nameLabel}</span>
+        <span>Duration: ${duration}</span>
         ${event.confidence ? `<span>Confidence ${(event.confidence * 100).toFixed(0)}%</span>` : ""}
       </div>
     `;
@@ -1500,7 +1517,7 @@ function renderAnalysisEvents(events, video) {
     dom.eventList.appendChild(item);
   });
 
-  renderAnalysisSummary(filteredEvents, people);
+  renderAnalysisSummary(events, people);
 }
 
 function applyPersonAliasesToText(text) {
@@ -1531,7 +1548,7 @@ function renderAnalysisSummary(events, people) {
   card.innerHTML = `
     <div class="summary-header">
       <div>
-        <div class="summary-eyebrow">Analysis Summary</div>
+        <div class="summary-eyebrow">Analysis Summary (All Events Combined)</div>
         <h3>${buildSummaryLead(events, people)}</h3>
       </div>
       <div class="summary-pill">${eventTypes.join(" • ") || "No events"}</div>
@@ -1552,24 +1569,31 @@ function renderAnalysisSummary(events, people) {
     </div>
   `;
 
-  dom.eventPanel.insertBefore(card, dom.eventList);
+  dom.eventPanel.appendChild(card);
 }
 
 function buildSummaryLead(events, people) {
   if (!events.length) return "No major incident was detected in this clip.";
-  const crowdEvent = events.find((event) => event.event === "Crowd Formation");
-  const runningEvent = events.find((event) => event.event === "Running Activity");
-  if (crowdEvent && runningEvent) {
-    return "A crowd gathered and movement escalated into running activity.";
+  
+  const crowdEvents = events.filter(e => e.event === "Crowd Formation");
+  const runningEvents = events.filter(e => e.event === "Running Activity");
+  let segments = [];
+  
+  if (crowdEvents.length > 0) {
+    const maxCrowd = Math.max(...crowdEvents.map(e => e.people_count || 0));
+    segments.push(`A crowd formed peaking at ${maxCrowd} individuals.`);
   }
-  if (crowdEvent) {
-    return `A crowd gathered in the scene${crowdEvent.people_count ? `, peaking at ${crowdEvent.people_count} people` : ""}.`;
+  if (runningEvents.length > 0) {
+    const runnerNames = runningEvents.map(e => e.person_id ? (personAliases[e.person_id] || `Person ${e.person_id}`) : "unidentified subjects").filter((v, i, a) => a.indexOf(v) === i);
+    segments.push(`Running activity was detected involving: ${runnerNames.join(', ')}.`);
   }
-  if (runningEvent) {
-    return "Running movement was detected in the clip.";
+  
+  if (segments.length > 0) {
+    return segments.join(" ") + " Overall security status requires verification.";
   }
   if (people.length) {
-    return `Tracked ${people.length} person${people.length === 1 ? "" : "s"} for review.`;
+    const names = people.map(p => personAliases[p.person_id] || p.label);
+    return `Tracked subjects for review: ${names.join(', ')}.`;
   }
   return "A notable surveillance event was detected.";
 }
@@ -1594,14 +1618,21 @@ function renderPeopleList(people) {
   dom.peopleList.innerHTML = "";
   people.forEach((person) => {
     const personCard = document.createElement("div");
-    personCard.className = `person-chip ${selectedPersonId === person.person_id ? "active" : ""}`;
+    const isFocused = (selectedPersonId == person.person_id);
+    personCard.className = `person-chip ${isFocused ? "active" : ""}`;
+    
+    const aliasValue = personAliases[person.person_id] || person.label;
+    const initialLetter = aliasValue.trim().slice(0, 2).toUpperCase();
+    
     personCard.innerHTML = `
-      <div class="person-avatar">P${person.person_id}</div>
+      <div class="person-avatar">${initialLetter}</div>
       <div class="person-meta">
-        <input class="person-name-input" data-person-id="${person.person_id}" value="${personAliases[person.person_id] || person.label}" />
+        <input class="person-name-input" data-person-id="${person.person_id}" value="${aliasValue}" />
         <div class="person-times">${person.start_time || "--:--:--"} to ${person.end_time || "--:--:--"}</div>
       </div>
-      <button class="person-focus-btn" data-focus-id="${person.person_id}">Focus</button>
+      <button class="person-focus-btn ${isFocused ? 'focused-active' : ''}" data-focus-id="${person.person_id}">
+        ${isFocused ? 'Focused' : 'Focus'}
+      </button>
     `;
     personCard.querySelector(".person-name-input").addEventListener("input", (event) => {
       const alias = event.target.value.trim() || `Person ${person.person_id}`;
@@ -1612,12 +1643,12 @@ function renderPeopleList(people) {
     });
     personCard.querySelector(".person-focus-btn").addEventListener("click", (event) => {
       event.stopPropagation();
-      selectedPersonId = selectedPersonId === person.person_id ? null : person.person_id;
+      selectedPersonId = selectedPersonId == person.person_id ? null : person.person_id;
       renderAnalysisEvents(currentAnalysisEvents, VIDEOS_DATABASE[activeVideoId]);
     });
     personCard.addEventListener("click", (event) => {
       if (event.target.closest(".person-name-input") || event.target.closest(".person-focus-btn")) return;
-      selectedPersonId = selectedPersonId === person.person_id ? null : person.person_id;
+      selectedPersonId = selectedPersonId == person.person_id ? null : person.person_id;
       renderAnalysisEvents(currentAnalysisEvents, VIDEOS_DATABASE[activeVideoId]);
     });
     dom.peopleList.appendChild(personCard);
