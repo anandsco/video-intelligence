@@ -21,6 +21,8 @@ PROMPT = (
     "- Loitering\n"
     "- Running\n"
     "- Crowd gathering\n\n"
+    "Do not invent personal names or identities.\n"
+    "Describe only what is directly visible.\n"
     "Return a concise incident report in one sentence."
 )
 
@@ -55,16 +57,8 @@ def describe_event_frames(frame_paths: Iterable[Path]) -> str:
         return "A surveillance event was detected."
 
     try:
-        description = _call_ollama(frame_paths[:8])
-        if description:
-            return description
-        raise RuntimeError("Empty Ollama response")
-    except Exception as first_error:
-        logger.exception("Llama vision description failed on multi-frame request")
-        try:
-            description = _call_ollama(frame_paths[:1])
-            return description or "A surveillance event was detected."
-        except Exception:
-            logger.exception("Llama vision fallback request also failed")
-            logger.error("Llama vision description failed", exc_info=first_error)
-            return "A surveillance event was detected, but automated vision description was unavailable."
+        description = _call_ollama(frame_paths[:1])
+        return description or "A surveillance event was detected."
+    except Exception:
+        logger.warning("Llama vision request failed; returning fallback description")
+        return "A surveillance event was detected, but automated vision description was unavailable."

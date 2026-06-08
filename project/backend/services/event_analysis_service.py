@@ -256,6 +256,7 @@ def analyze_video_events(
     # Consolidate and enrich events with clips and descriptions.
     progress("Stage: building event clips")
     final_events: List[SurveillanceEvent] = []
+    seen_people: Dict[int, Dict[str, str | float]] = {}
     for event in event_records:
         start_seconds = 0.0
         end_seconds = 0.0
@@ -274,6 +275,14 @@ def analyze_video_events(
         event.description = description
         final_events.append(event)
         store_analysis_event(video_id, event.to_dict())
+        if event.person_id is not None:
+            seen_people.setdefault(event.person_id, {
+                "person_id": event.person_id,
+                "label": f"Person {event.person_id}",
+                "start_time": event.start_time,
+                "end_time": event.end_time,
+            })
+            seen_people[event.person_id]["end_time"] = event.end_time
 
     summary = f"Detected {len(final_events)} surveillance events across the video."
     result = EventAnalysisResult(
@@ -284,6 +293,8 @@ def analyze_video_events(
         events=final_events,
         summary=summary,
     )
-    update_analysis_job(video_id, "completed", summary=summary, result=result.to_dict())
+    result_dict = result.to_dict()
+    result_dict["persons"] = list(seen_people.values())
+    update_analysis_job(video_id, "completed", summary=summary, result=result_dict)
     progress("Analysis complete")
-    return result.to_dict()
+    return result_dict

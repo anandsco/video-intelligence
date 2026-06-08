@@ -75,6 +75,9 @@ let playbackRate = 1.0;
 let animationFrameId = null;
 let activeTab = "integrity"; // "integrity" or "objects"
 let selectedTagHUD = null; // Toggled via Media Tags card clicks
+let selectedPersonId = null;
+let currentAnalysisEvents = [];
+let personAliases = {};
 
 // DOM Cache
 const dom = {
@@ -141,6 +144,7 @@ const dom = {
   analysisProgressText: document.getElementById("analysisProgressText"),
   eventPanel: document.getElementById("eventPanel"),
   eventSummary: document.getElementById("eventSummary"),
+  peopleList: document.getElementById("peopleList"),
   eventList: document.getElementById("eventList"),
   eventModal: document.getElementById("eventModal"),
   closeEventModal: document.getElementById("closeEventModal"),
@@ -1398,6 +1402,8 @@ async function pollAnalysis(videoId, video) {
     updateAnalysisProgressUI(progressInfo.percent, progressInfo.label);
     if (payload.status === "completed") {
       const events = payload.result?.events || payload.events || [];
+      video.analysisResult = payload.result || payload;
+      currentAnalysisEvents = events;
       renderAnalysisEvents(events, video);
       dom.analysisProgress.hidden = true;
       updateAnalysisProgressUI(100, "Analysis complete");
@@ -1440,16 +1446,33 @@ function updateAnalysisProgressUI(percent, label) {
 }
 
 function renderAnalysisEvents(events, video) {
+  const people = (video?.analysisResult?.persons || events.reduce((acc, event) => {
+    if (event.person_id && !acc.some((person) => person.person_id === event.person_id)) {
+      acc.push({
+        person_id: event.person_id,
+        label: personAliases[event.person_id] || `Person ${event.person_id}`,
+        start_time: event.start_time,
+        end_time: event.end_time,
+      });
+    }
+    return acc;
+  }, [])) || [];
+
+  renderPeopleList(people);
+
   if (!events.length) {
     dom.eventList.innerHTML = `<div class="event-empty">No notable events were detected in this video.</div>`;
     dom.eventSummary.textContent = "Analysis complete. No incidents found.";
     return;
   }
 
-  dom.eventSummary.textContent = `Analysis complete. ${events.length} clear event(s) detected.`;
+  const filteredEvents = selectedPersonId ? events.filter((event) => event.person_id === selectedPersonId) : events;
+  dom.eventSummary.textContent = selectedPersonId
+    ? `Showing events for ${personAliases[selectedPersonId] || `Person ${selectedPersonId}`}.`
+    : `Analysis complete. ${events.length} clear event(s) detected.`;
   dom.eventList.innerHTML = "";
 
-  events.forEach((event) => {
+  filteredEvents.forEach((event) => {
     const item = document.createElement("div");
     item.className = "event-item";
     const title = event.event || "Event";
@@ -1472,6 +1495,37 @@ function renderAnalysisEvents(events, video) {
     `;
     item.addEventListener("click", () => openEventModal(event));
     dom.eventList.appendChild(item);
+  });
+}
+
+function renderPeopleList(people) {
+  if (!dom.peopleList) return;
+  if (!people.length) {
+    dom.peopleList.innerHTML = `<div class="event-empty">No tracked people were retained for this clip.</div>`;
+    return;
+  }
+
+  dom.peopleList.innerHTML = "";
+  people.forEach((person) => {
+    const personCard = document.createElement("div");
+    personCard.className = `person-chip ${selectedPersonId === person.person_id ? "active" : ""}`;
+    personCard.innerHTML = `
+      <div class="person-avatar">P${person.person_id}</div>
+      <div class="person-meta">
+        <input class="person-name-input" data-person-id="${person.person_id}" value="${personAliases[person.person_id] || person.label}" />
+        <div class="person-times">${person.start_time || "--:--:--"} to ${person.end_time || "--:--:--"}</div>
+      </div>
+      <button class="person-focus-btn" data-focus-id="${person.person_id}">Focus</button>
+    `;
+    personCard.querySelector(".person-name-input").addEventListener("input", (event) => {
+      personAliases[person.person_id] = event.target.value.trim() || `Person ${person.person_id}`;
+      renderAnalysisEvents(currentAnalysisEvents, VIDEOS_DATABASE[activeVideoId]);
+    });
+    personCard.querySelector(".person-focus-btn").addEventListener("click", () => {
+      selectedPersonId = selectedPersonId === person.person_id ? null : person.person_id;
+      renderAnalysisEvents(currentAnalysisEvents, VIDEOS_DATABASE[activeVideoId]);
+    });
+    dom.peopleList.appendChild(personCard);
   });
 }
 
