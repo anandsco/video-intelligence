@@ -78,6 +78,7 @@ let selectedTagHUD = null; // Toggled via Media Tags card clicks
 let selectedPersonId = null;
 let currentAnalysisEvents = [];
 let personAliases = {};
+let activeModalEvent = null;
 
 // DOM Cache
 const dom = {
@@ -303,6 +304,13 @@ function setupEventListeners() {
   dom.closeEventModal.addEventListener("click", closeEventModal);
   dom.eventModal.addEventListener("click", (e) => {
     if (e.target === dom.eventModal) closeEventModal();
+  });
+  dom.modalEventTitle.addEventListener("input", (e) => {
+    if (activeModalEvent) {
+      activeModalEvent.event = e.target.value.trim() || "Event";
+      updateRenderedEventDescriptions();
+      updateSummaryCard();
+    }
   });
 
   // Sidebar Plus Button trigger file upload
@@ -1449,17 +1457,44 @@ function updateAnalysisProgressUI(percent, label) {
 }
 
 function renderAnalysisEvents(events, video) {
-  const people = (video?.analysisResult?.persons || events.reduce((acc, event) => {
-    if (event.person_id && !acc.some((person) => person.person_id == event.person_id)) {
-      acc.push({
-        person_id: event.person_id,
-        label: personAliases[event.person_id] || `Person ${event.person_id}`,
-        start_time: event.start_time,
-        end_time: event.end_time,
+  // Extract individual people from all event person_ids and video persons
+  const rawPeople = video?.analysisResult?.persons || [];
+  const extractedPeopleMap = new Map();
+
+  const addIndividualPeople = (personIdVal, startTime, endTime) => {
+    if (!personIdVal) return;
+    const strVal = String(personIdVal);
+    const matches = strVal.match(/\d+/g);
+    if (matches && matches.length > 0) {
+      matches.forEach((numStr) => {
+        const id = parseInt(numStr, 10);
+        if (!extractedPeopleMap.has(id)) {
+          extractedPeopleMap.set(id, {
+            person_id: id,
+            label: `Person ${id}`,
+            start_time: startTime || "--:--:--",
+            end_time: endTime || "--:--:--",
+          });
+        } else {
+          const existing = extractedPeopleMap.get(id);
+          if (endTime && endTime !== "--:--:--") {
+            existing.end_time = endTime;
+          }
+        }
       });
     }
-    return acc;
-  }, [])) || [];
+  };
+
+  rawPeople.forEach((p) => {
+    addIndividualPeople(p.person_id, p.start_time, p.end_time);
+  });
+
+  events.forEach((event) => {
+    addIndividualPeople(event.person_id, event.start_time, event.end_time);
+  });
+
+  const people = Array.from(extractedPeopleMap.values());
+  people.sort((a, b) => a.person_id - b.person_id);
 
   renderPeopleList(people);
 
@@ -1470,7 +1505,21 @@ function renderAnalysisEvents(events, video) {
     return;
   }
 
-  const filteredEvents = selectedPersonId ? events.filter((event) => event.person_id == selectedPersonId) : events;
+  // Filter events: match focused person alias/label with any involved subject alias/label
+  const selectedAlias = selectedPersonId ? (personAliases[selectedPersonId] || `Person ${selectedPersonId}`) : null;
+  const filteredEvents = selectedAlias
+    ? events.filter((event) => {
+        if (!event.person_id) return false;
+        const strVal = String(event.person_id);
+        const matches = strVal.match(/\d+/g) || [];
+        return matches.some((numStr) => {
+          const id = parseInt(numStr, 10);
+          const alias = personAliases[id] || `Person ${id}`;
+          return alias.toLowerCase() === selectedAlias.toLowerCase();
+        });
+      })
+    : events;
+
   dom.eventSummary.textContent = selectedPersonId
     ? `Focused on ${personAliases[selectedPersonId] || `Person ${selectedPersonId}`}.`
     : `Analysis complete. ${events.length} notable event${events.length === 1 ? "" : "s"} detected.`;
@@ -1655,12 +1704,21 @@ function buildNarrativeParagraph(events, people) {
 function renderSvgCharts(events, people, videoDuration) {
   if (!videoDuration) videoDuration = 60;
   
-  // 1. Calculate subject activity duration
+  // 1. Calculate subject activity duration (parsing combined IDs)
   const subjectActivity = {};
   events.forEach(event => {
     if (event.person_id) {
       const duration = event.duration || 5;
-      subjectActivity[event.person_id] = (subjectActivity[event.person_id] || 0) + duration;
+      const strVal = String(event.person_id);
+      const matches = strVal.match(/\d+/g);
+      if (matches) {
+        matches.forEach(numStr => {
+          const id = parseInt(numStr, 10);
+          subjectActivity[id] = (subjectActivity[id] || 0) + duration;
+        });
+      } else {
+        subjectActivity[event.person_id] = (subjectActivity[event.person_id] || 0) + duration;
+      }
     }
   });
   
@@ -1852,8 +1910,15 @@ function updateRenderedEventDescriptions() {
     const event = currentAnalysisEvents[eventIndex];
     if (!event) return;
     const titleNode = item.querySelector(".event-title");
+    const pillNode = item.querySelector(".event-pill");
     const descriptionNode = item.querySelector(".event-description");
     const metaNode = item.querySelector(".event-meta-row span:first-child");
+    
+    if (pillNode) {
+      pillNode.textContent = event.event || "Event";
+      pillNode.className = `event-pill ${event.event === "Crowd Formation" ? "pill-warm" : (event.event === "Running Activity" || event.event === "Physical Altercation") ? "pill-danger" : "pill-cool"}`;
+    }
+    
     if (event.person_id) {
       const alias = applyPersonAliasesToText(personAliases[event.person_id] || `Person ${event.person_id}`);
       if (titleNode) titleNode.textContent = alias;
@@ -1874,8 +1939,9 @@ function updateSummaryCard() {
 }
 
 function openEventModal(event) {
-  const resolvedName = event.person_id ? (personAliases[event.person_id] || `Person ${event.person_id}`) : "Area event";
-  dom.modalEventTitle.textContent = event.event || "Event";
+  activeModalEvent = event;
+  const resolvedName = event.person_id ? applyPersonAliasesToText(personAliases[event.person_id] || `Person ${event.person_id}`) : "Area event";
+  dom.modalEventTitle.value = event.event || "Event";
   dom.modalEventTime.textContent = `Time: ${event.start_time || "--:--:--"} to ${event.end_time || "--:--:--"}`;
   dom.modalEventDuration.textContent = event.duration ? `Duration: ${event.duration} seconds` : event.people_count ? `Peak crowd: ${event.people_count} people` : "";
   dom.modalEventDescription.textContent = applyPersonAliasesToText((event.description || "A surveillance incident was detected.").replace(/\bPerson \d+\b/g, resolvedName));
@@ -1884,6 +1950,7 @@ function openEventModal(event) {
 }
 
 function closeEventModal() {
+  activeModalEvent = null;
   dom.eventModal.classList.add("hidden");
   dom.eventClipPlayer.pause();
   dom.eventClipPlayer.removeAttribute("src");

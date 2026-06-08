@@ -1305,14 +1305,33 @@ input[type="checkbox"]:checked + .checkbox-custom::after {
   margin-bottom: 4px;
 }
 
-.event-modal-info h3 {
+.modal-event-title-input {
   font-family: var(--font-display);
   font-size: 24px;
   font-weight: 700;
   line-height: 1.2;
   color: var(--text-main);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  padding: 4px 8px;
+  margin-left: -8px;
+  width: 100%;
   margin-bottom: 12px;
   margin-top: 4px;
+  transition: all 0.2s ease;
+}
+
+.modal-event-title-input:hover {
+  background: rgba(255, 255, 255, 0.03);
+  border-color: var(--panel-border);
+}
+
+.modal-event-title-input:focus {
+  background: rgba(0, 0, 0, 0.3);
+  border-color: var(--primary-accent);
+  box-shadow: 0 0 8px var(--primary-glow);
+  outline: none;
 }
 
 .event-modal-meta-row {
