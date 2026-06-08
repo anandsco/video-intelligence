@@ -146,6 +146,7 @@ const dom = {
   eventSummary: document.getElementById("eventSummary"),
   peopleList: document.getElementById("peopleList"),
   eventList: document.getElementById("eventList"),
+  analysisSummary: null,
   eventModal: document.getElementById("eventModal"),
   closeEventModal: document.getElementById("closeEventModal"),
   modalEventTitle: document.getElementById("modalEventTitle"),
@@ -1463,6 +1464,7 @@ function renderAnalysisEvents(events, video) {
   if (!events.length) {
     dom.eventList.innerHTML = `<div class="event-empty">No notable events were detected in this video.</div>`;
     dom.eventSummary.textContent = "Analysis complete. No incidents found.";
+    renderAnalysisSummary([], people);
     return;
   }
 
@@ -1477,7 +1479,7 @@ function renderAnalysisEvents(events, video) {
     item.className = "event-item";
     const title = event.event || "Event";
     const time = event.start_time || "--:--:--";
-    const description = event.description || "A surveillance incident was detected.";
+    const description = applyPersonAliasesToText(event.description || "A surveillance incident was detected.");
     const duration = event.duration ? `${event.duration} seconds` : `${event.start_time || ""} - ${event.end_time || ""}`;
     const pillClass = `event-pill ${event.event === "Crowd Formation" ? "pill-warm" : event.event === "Running Activity" ? "pill-danger" : "pill-cool"}`;
     item.innerHTML = `
@@ -1496,6 +1498,69 @@ function renderAnalysisEvents(events, video) {
     item.addEventListener("click", () => openEventModal(event));
     dom.eventList.appendChild(item);
   });
+
+  renderAnalysisSummary(filteredEvents, people);
+}
+
+function applyPersonAliasesToText(text) {
+  let output = text;
+  Object.entries(personAliases).forEach(([personId, alias]) => {
+    const aliasLabel = alias || `Person ${personId}`;
+    const regex = new RegExp(`\\bPerson\\s+${personId}\\b`, "gi");
+    output = output.replace(regex, aliasLabel);
+  });
+  return output;
+}
+
+function renderAnalysisSummary(events, people) {
+  const existing = document.getElementById("analysisSummaryCard");
+  if (existing) {
+    existing.remove();
+  }
+
+  const totalEvents = currentAnalysisEvents.length;
+  const totalPeople = people.length;
+  const eventTypes = [...new Set(currentAnalysisEvents.map((event) => event.event))];
+  const firstEvent = currentAnalysisEvents[0];
+  const lastEvent = currentAnalysisEvents[currentAnalysisEvents.length - 1];
+
+  const card = document.createElement("div");
+  card.className = "analysis-summary-card";
+  card.id = "analysisSummaryCard";
+  card.innerHTML = `
+    <div class="summary-header">
+      <div>
+        <div class="summary-eyebrow">Analysis Summary</div>
+        <h3>${totalEvents} event${totalEvents === 1 ? "" : "s"} across ${totalPeople} tracked person${totalPeople === 1 ? "" : "s"}</h3>
+      </div>
+      <div class="summary-pill">${eventTypes.join(" • ") || "No events"}</div>
+    </div>
+    <div class="summary-grid">
+      <div class="summary-item">
+        <span class="summary-label">First event</span>
+        <span class="summary-value">${firstEvent ? firstEvent.start_time : "--:--:--"}</span>
+      </div>
+      <div class="summary-item">
+        <span class="summary-label">Last event</span>
+        <span class="summary-value">${lastEvent ? lastEvent.end_time : "--:--:--"}</span>
+      </div>
+      <div class="summary-item">
+        <span class="summary-label">Key finding</span>
+        <span class="summary-value">${buildKeyFinding()}</span>
+      </div>
+    </div>
+  `;
+
+  dom.eventPanel.insertBefore(card, dom.eventList);
+}
+
+function buildKeyFinding() {
+  const crowdEvent = currentAnalysisEvents.find((event) => event.event === "Crowd Formation");
+  const runningEvent = currentAnalysisEvents.find((event) => event.event === "Running Activity");
+  if (runningEvent && crowdEvent) return "Movement escalated into a crowd response";
+  if (crowdEvent) return "Crowd activity was the main incident";
+  if (runningEvent) return "Running activity was the main incident";
+  return "No major incident detected";
 }
 
 function renderPeopleList(people) {
@@ -1525,15 +1590,21 @@ function renderPeopleList(people) {
       selectedPersonId = selectedPersonId === person.person_id ? null : person.person_id;
       renderAnalysisEvents(currentAnalysisEvents, VIDEOS_DATABASE[activeVideoId]);
     });
+    personCard.addEventListener("click", (event) => {
+      if (event.target.closest(".person-name-input") || event.target.closest(".person-focus-btn")) return;
+      selectedPersonId = selectedPersonId === person.person_id ? null : person.person_id;
+      renderAnalysisEvents(currentAnalysisEvents, VIDEOS_DATABASE[activeVideoId]);
+    });
     dom.peopleList.appendChild(personCard);
   });
 }
 
 function openEventModal(event) {
+  const resolvedName = event.person_id ? (personAliases[event.person_id] || `Person ${event.person_id}`) : "Area event";
   dom.modalEventTitle.textContent = event.event || "Event";
   dom.modalEventTime.textContent = `Time: ${event.start_time || "--:--:--"} to ${event.end_time || "--:--:--"}`;
   dom.modalEventDuration.textContent = event.duration ? `Duration: ${event.duration} seconds` : event.people_count ? `Peak crowd: ${event.people_count} people` : "";
-  dom.modalEventDescription.textContent = event.description || "A surveillance incident was detected.";
+  dom.modalEventDescription.textContent = applyPersonAliasesToText((event.description || "A surveillance incident was detected.").replace(/\bPerson \d+\b/g, resolvedName));
   dom.eventClipPlayer.src = event.clip_path || "";
   dom.eventModal.classList.remove("hidden");
 }
