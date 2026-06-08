@@ -1956,7 +1956,7 @@ function openEventModal(event) {
   dom.modalEventTitle.value = event.event || "Event";
   dom.modalEventTime.textContent = `Time: ${event.start_time || "--:--:--"} to ${event.end_time || "--:--:--"}`;
   dom.modalEventDuration.textContent = event.duration ? `Duration: ${event.duration} seconds` : event.people_count ? `Peak crowd: ${event.people_count} people` : "";
-  dom.modalEventDescription.textContent = applyPersonAliasesToText((event.description || "A surveillance incident was detected.").replace(/\bPerson \d+\b/g, resolvedName));
+  dom.modalEventDescription.textContent = applyPersonAliasesToText(event.description || "A surveillance incident was detected.");
   dom.eventClipPlayer.src = event.clip_path || "";
   dom.eventModal.classList.remove("hidden");
 }
