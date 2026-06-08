@@ -3,9 +3,9 @@
    ========================================== */
 :root {
   /* Premium Deep Dark Space Theme (Default) */
-  --bg-gradient: linear-gradient(135deg, #090a11 0%, #111425 100%);
-  --panel-bg: #151829;
-  --panel-border: #22263d;
+  --bg-color: #0b0e1a;
+  --panel-bg: #131626;
+  --panel-border: #1e2238;
   --panel-shadow: 0 12px 36px rgba(0, 0, 0, 0.4);
   
   --text-main: #f1f3f9;
@@ -36,7 +36,7 @@
 
 /* Premium Light Theme Override */
 .light-theme {
-  --bg-gradient: linear-gradient(135deg, #f3f6fc 0%, #e2e8f5 100%);
+  --bg-color: #f3f5fa;
   --panel-bg: #ffffff;
   --panel-border: #dae0f0;
   --panel-shadow: 0 10px 30px rgba(27, 36, 68, 0.08);
@@ -73,7 +73,7 @@
 
 body {
   font-family: var(--font-sans);
-  background: var(--bg-gradient);
+  background: var(--bg-color);
   color: var(--text-main);
   min-height: 100vh;
   overflow-x: hidden;
@@ -248,7 +248,7 @@ body {
   width: 36px;
   height: 36px;
   border-radius: 50%;
-  background: linear-gradient(135deg, var(--primary-accent), var(--info-accent));
+  background: var(--primary-accent);
   color: #ffffff;
   display: flex;
   align-items: center;
@@ -530,11 +530,10 @@ input[type="checkbox"]:checked + .checkbox-custom::after {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  background: #ff4757; /* Background is a beautiful soft crimson pinkish red gradient, let's keep it extremely modern */
-  background: linear-gradient(90deg, var(--danger-accent) 0%, var(--danger-hover) 100%);
+  background: var(--danger-accent);
   border-radius: 12px;
   padding: 8px 12px;
-  box-shadow: 0 4px 15px rgba(255, 51, 75, 0.2);
+  box-shadow: 0 4px 15px rgba(255, 51, 75, 0.15);
 }
 
 .tabs-wrapper {
@@ -635,11 +634,11 @@ input[type="checkbox"]:checked + .checkbox-custom::after {
   border: none;
   border-radius: 12px;
   padding: 12px 18px;
-  background: linear-gradient(135deg, var(--primary-accent), var(--info-accent));
+  background: var(--primary-accent);
   color: #fff;
   font-weight: 700;
   cursor: pointer;
-  box-shadow: 0 10px 22px rgba(0, 0, 0, 0.18);
+  box-shadow: 0 10px 22px rgba(0, 0, 0, 0.12);
 }
 
 .analysis-progress {
@@ -693,7 +692,7 @@ input[type="checkbox"]:checked + .checkbox-custom::after {
   height: 100%;
   width: 0%;
   border-radius: 999px;
-  background: linear-gradient(90deg, var(--primary-accent), var(--info-accent));
+  background: var(--primary-accent);
   transition: width 0.2s ease;
 }
 
@@ -711,7 +710,7 @@ input[type="checkbox"]:checked + .checkbox-custom::after {
   border-radius: 14px;
   padding: 14px;
   margin-bottom: 16px;
-  background: linear-gradient(180deg, rgba(99, 102, 241, 0.05), rgba(255, 255, 255, 0.01));
+  background: rgba(99, 102, 241, 0.05);
 }
 
 .people-panel-header {
@@ -765,7 +764,7 @@ input[type="checkbox"]:checked + .checkbox-custom::after {
   width: 36px;
   height: 36px;
   border-radius: 50%;
-  background: linear-gradient(135deg, var(--primary-accent), var(--info-accent));
+  background: var(--primary-accent);
   color: #fff;
   display: flex;
   align-items: center;
@@ -892,7 +891,7 @@ input[type="checkbox"]:checked + .checkbox-custom::after {
   border-radius: 16px;
   padding: 18px;
   margin-bottom: 16px;
-  background: linear-gradient(135deg, rgba(99, 102, 241, 0.08), rgba(255, 255, 255, 0.02));
+  background: var(--panel-bg);
 }
 
 .summary-header {
@@ -1998,4 +1997,41 @@ input[type="checkbox"]:checked + .checkbox-custom::after {
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+/* Desktop fixed height layout to prevent scrolling off-screen and empty panel voids */
+@media (min-width: 1201px) {
+  .app-container {
+    height: 100vh;
+    overflow: hidden;
+  }
+  
+  .dashboard-main {
+    display: grid;
+    grid-template-columns: 310px 1fr;
+    gap: 16px;
+    align-items: stretch;
+    flex: 1;
+    min-height: 0;
+    height: calc(100vh - 68px - 48px);
+  }
+
+  .project-files-panel {
+    height: 100%;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  
+  .files-list {
+    flex: 1;
+    overflow-y: auto;
+    max-height: none !important;
+  }
+
+  .middle-column-group {
+    height: 100%;
+    overflow-y: auto;
+    padding-right: 4px;
+  }
 }
