@@ -134,7 +134,19 @@ const dom = {
   
   // Tabs
   tabIntegrityCheck: document.getElementById("tabIntegrityCheck"),
-  tabAnalyseObjects: document.getElementById("tabAnalyseObjects")
+  tabAnalyseObjects: document.getElementById("tabAnalyseObjects"),
+  analyzeEventsBtn: document.getElementById("analyzeEventsBtn"),
+  analysisProgress: document.getElementById("analysisProgress"),
+  eventPanel: document.getElementById("eventPanel"),
+  eventSummary: document.getElementById("eventSummary"),
+  eventList: document.getElementById("eventList"),
+  eventModal: document.getElementById("eventModal"),
+  closeEventModal: document.getElementById("closeEventModal"),
+  modalEventTitle: document.getElementById("modalEventTitle"),
+  modalEventTime: document.getElementById("modalEventTime"),
+  modalEventDuration: document.getElementById("modalEventDuration"),
+  modalEventDescription: document.getElementById("modalEventDescription"),
+  eventClipPlayer: document.getElementById("eventClipPlayer")
 };
 
 const ctx = dom.canvas.getContext("2d");
@@ -277,6 +289,12 @@ function setupEventListeners() {
   // Theme Toggles
   dom.themeToggleBtn.addEventListener("click", () => {
     document.body.classList.toggle("light-theme");
+  });
+
+  dom.analyzeEventsBtn.addEventListener("click", analyzeEventsForCurrentVideo);
+  dom.closeEventModal.addEventListener("click", closeEventModal);
+  dom.eventModal.addEventListener("click", (e) => {
+    if (e.target === dom.eventModal) closeEventModal();
   });
 
   // Sidebar Plus Button trigger file upload
@@ -776,6 +794,7 @@ function handleVideoUpload(file) {
     timelineStartSec: template.timelineStartSec,
     timelineEndSec: template.timelineEndSec,
     fileBlobUrl: URL.createObjectURL(file),
+    sourceFile: file,
     processingStatus: "Initializing...",
     metrics: template.metrics,
     chunks: template.chunks,
@@ -1320,4 +1339,112 @@ function formatAbsoluteTime(totalSeconds) {
 function formatDate(date) {
   const pad = (num) => String(num).padStart(2, "0");
   return `${pad(date.getDate())}/${pad(date.getMonth()+1)}/${String(date.getFullYear()).substring(2)}, ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+}
+
+async function analyzeEventsForCurrentVideo() {
+  const video = VIDEOS_DATABASE[activeVideoId];
+  if (!video || !video.sourceFile) {
+    alert("Please upload a video first.");
+    return;
+  }
+
+  dom.analyzeEventsBtn.disabled = true;
+  dom.analysisProgress.hidden = false;
+  dom.analysisProgress.textContent = "Analyzing video...";
+  dom.eventSummary.textContent = "Working through the video in the background...";
+  dom.eventList.innerHTML = `<div class="event-empty event-loading">Scanning the full video. This may take a moment on long footage.</div>`;
+
+  const formData = new FormData();
+  formData.append("video", video.sourceFile, video.filename);
+
+  try {
+    const response = await fetch("http://127.0.0.1:5001/analyze-events", {
+      method: "POST",
+      body: formData
+    });
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload.error || "Analysis failed");
+
+    await pollAnalysis(payload.video_id, video);
+  } catch (error) {
+    dom.eventSummary.textContent = error.message;
+    dom.analysisProgress.hidden = true;
+    dom.analyzeEventsBtn.disabled = false;
+    alert(error.message);
+  }
+}
+
+async function pollAnalysis(videoId, video) {
+  const start = Date.now();
+  while (Date.now() - start < 1000 * 60 * 60 * 3) {
+    const response = await fetch(`http://127.0.0.1:5001/analysis/${videoId}`);
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload.error || "Unable to fetch analysis");
+
+    dom.analysisProgress.textContent = payload.last_message || "Analyzing video...";
+    if (payload.status === "completed") {
+      const events = payload.result?.events || payload.events || [];
+      renderAnalysisEvents(events, video);
+      dom.analysisProgress.hidden = true;
+      dom.analyzeEventsBtn.disabled = false;
+      return;
+    }
+    if (payload.status === "error") {
+      throw new Error(payload.error || payload.last_message || "Analysis failed");
+    }
+    await new Promise((resolve) => setTimeout(resolve, 2500));
+  }
+  throw new Error("Analysis timed out.");
+}
+
+function renderAnalysisEvents(events, video) {
+  if (!events.length) {
+    dom.eventList.innerHTML = `<div class="event-empty">No notable events were detected in this video.</div>`;
+    dom.eventSummary.textContent = "Analysis complete. No incidents found.";
+    return;
+  }
+
+  dom.eventSummary.textContent = `Analysis complete. ${events.length} clear event(s) detected.`;
+  dom.eventList.innerHTML = "";
+
+  events.forEach((event) => {
+    const item = document.createElement("div");
+    item.className = "event-item";
+    const title = event.event || "Event";
+    const time = event.start_time || "--:--:--";
+    const description = event.description || "A surveillance incident was detected.";
+    const duration = event.duration ? `${event.duration} seconds` : `${event.start_time || ""} - ${event.end_time || ""}`;
+    const pillClass = `event-pill ${event.event === "Crowd Formation" ? "pill-warm" : event.event === "Running Activity" ? "pill-danger" : "pill-cool"}`;
+    item.innerHTML = `
+      <div class="event-topline">
+        <div class="${pillClass}">${title}</div>
+        <div class="event-time">${time}</div>
+      </div>
+      <div class="event-title">${event.person_id ? `Person ${event.person_id}` : "Area event"}</div>
+      <div class="event-description">${description}</div>
+      <div class="event-meta-row">
+        <span>${event.person_id ? `Person ${event.person_id}` : "Area-based event"}</span>
+        <span>${duration}</span>
+        ${event.confidence ? `<span>Confidence ${(event.confidence * 100).toFixed(0)}%</span>` : ""}
+      </div>
+    `;
+    item.addEventListener("click", () => openEventModal(event));
+    dom.eventList.appendChild(item);
+  });
+}
+
+function openEventModal(event) {
+  dom.modalEventTitle.textContent = event.event || "Event";
+  dom.modalEventTime.textContent = `Time: ${event.start_time || "--:--:--"} to ${event.end_time || "--:--:--"}`;
+  dom.modalEventDuration.textContent = event.duration ? `Duration: ${event.duration} seconds` : event.people_count ? `Peak crowd: ${event.people_count} people` : "";
+  dom.modalEventDescription.textContent = event.description || "A surveillance incident was detected.";
+  dom.eventClipPlayer.src = event.clip_path || "";
+  dom.eventModal.classList.remove("hidden");
+}
+
+function closeEventModal() {
+  dom.eventModal.classList.add("hidden");
+  dom.eventClipPlayer.pause();
+  dom.eventClipPlayer.removeAttribute("src");
+  dom.eventClipPlayer.load();
 }

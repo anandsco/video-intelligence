@@ -146,6 +146,10 @@
 
           <!-- Custom Video Player Card -->
           <div class="panel-card player-card">
+            <div class="analysis-toolbar">
+              <button class="analyze-events-btn" id="analyzeEventsBtn">Analyze Events</button>
+              <div class="analysis-progress" id="analysisProgress" hidden>Analyzing video...</div>
+            </div>
             <div class="video-container">
               <!-- Hidden real video element to drive video frames -->
               <video id="realVideoElement" style="display: none;" preload="auto" crossorigin="anonymous" playsinline></video>
@@ -203,6 +207,16 @@
                   </button>
                 </div>
               </div>
+            </div>
+          </div>
+
+          <div class="panel-card event-panel" id="eventPanel">
+            <div class="panel-header">
+              <h2>Detected Events</h2>
+              <span class="event-summary" id="eventSummary">No analysis run yet.</span>
+            </div>
+            <div class="event-list" id="eventList">
+              <div class="event-empty">Click <strong>Analyze Events</strong> to scan the current video.</div>
             </div>
           </div>
         </section>
@@ -287,6 +301,18 @@
           </div>
         </div>
       </footer>
+    </div>
+
+    <div class="event-modal hidden" id="eventModal" role="dialog" aria-modal="true">
+      <div class="event-modal-content">
+        <button class="modal-close-btn" id="closeEventModal" aria-label="Close">×</button>
+        <div class="event-modal-eyebrow">Incident Details</div>
+        <h3 id="modalEventTitle">Event</h3>
+        <p class="event-modal-meta" id="modalEventTime"></p>
+        <p class="event-modal-meta" id="modalEventDuration"></p>
+        <p class="event-modal-description" id="modalEventDescription"></p>
+        <video id="eventClipPlayer" controls playsinline></video>
+      </div>
     </div>
 
     <!-- Main orchestration script -->
