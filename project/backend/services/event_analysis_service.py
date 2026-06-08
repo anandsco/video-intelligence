@@ -193,6 +193,7 @@ def analyze_video_events(
 
     track_state: Dict[int, Dict] = {}
     track_id_map: Dict[int, int] = {}
+    overlap_state: Dict[Tuple[int, int], Dict] = {}
     overlap_records: List[Dict] = []
     event_records: List[SurveillanceEvent] = []
     event_id = 1
@@ -265,19 +266,50 @@ def analyze_video_events(
                 
                 tracked_people.append(make_tracked_detection(seq_id, box_tuple, confidence))
 
-            # Calculate bounding box overlaps in this frame to detect struggles or crowd brawls
+            # Calculate bounding box overlaps in this frame to detect brawls or physical altercation
+            active_overlaps = set()
             for i in range(len(tracked_people)):
                 for j in range(i + 1, len(tracked_people)):
                     p1 = tracked_people[i]
                     p2 = tracked_people[j]
                     overlap = _calculate_overlap_pct(p1.box, p2.box)
                     if overlap > 0.30:
+                        pair = (min(p1.track_id, p2.track_id), max(p1.track_id, p2.track_id))
+                        active_overlaps.add(pair)
+                        
                         overlap_records.append({
                             "timestamp": timestamp,
                             "person_1": p1.track_id,
                             "person_2": p2.track_id,
                             "overlap_pct": overlap
                         })
+                        
+                        state = overlap_state.setdefault(pair, {
+                            "start_time": timestamp,
+                            "last_seen": timestamp,
+                            "peak_overlap": overlap,
+                            "emitted": False
+                        })
+                        state["last_seen"] = timestamp
+                        state["peak_overlap"] = max(state["peak_overlap"], overlap)
+
+            # Check for ended overlaps and emit Physical Altercation events
+            for pair, state in list(overlap_state.items()):
+                if pair not in active_overlaps:
+                    duration = state["last_seen"] - state["start_time"]
+                    if duration >= 0.5 and not state["emitted"]:
+                        event_id = _merge_event(
+                            event_records,
+                            "Physical Altercation",
+                            state["start_time"],
+                            event_id,
+                            duration=max(0.5, duration),
+                            person_id=pair[0],
+                            people_count=2
+                        )
+                        state["emitted"] = True
+                    if timestamp - state["last_seen"] > 2.0:
+                        overlap_state.pop(pair, None)
 
             person_count = len(tracked_people)
             if person_count > CROWD_THRESHOLD:
@@ -305,7 +337,6 @@ def analyze_video_events(
                 state = track_state.setdefault(track.track_id, {
                     "running_start": None,
                     "running_start_center": None,
-                    "consecutive_high_speed": 0,
                     "previous_center": None,
                     "previous_timestamp": None,
                     "seen_frames": 0,
@@ -321,13 +352,8 @@ def analyze_video_events(
                     pixel_distance = math.dist(state["previous_center"], current_center)
                     speed = pixel_distance / elapsed
                     
-                    if speed > RUNNING_SPEED_THRESHOLD:
-                        state["consecutive_high_speed"] += 1
-                    else:
-                        state["consecutive_high_speed"] = 0
-                    
-                    # Require at least 2 consecutive high speed frames to register a run
-                    if state["consecutive_high_speed"] >= 2 and state.get("running_emitted") is None and state["seen_frames"] >= MIN_TRACK_FRAMES:
+                    # Start tracking immediately on high speed
+                    if speed > RUNNING_SPEED_THRESHOLD and state.get("running_emitted") is None and state["seen_frames"] >= MIN_TRACK_FRAMES:
                         if state["running_start"] is None:
                             state["running_start"] = timestamp
                             state["running_start_center"] = state["previous_center"]
@@ -337,8 +363,8 @@ def analyze_video_events(
                         if state["running_start_center"] is not None:
                             displacement = math.dist(state["running_start_center"], current_center)
                         
-                        # Only emit if speed was sustained and total displacement is > 40px (prevents sitting/talking jitter)
-                        if duration >= 0.5 and displacement >= 40.0:
+                        # Only emit if speed was sustained and displacement exceeds 15px (prevents minor sitting/talking jitter)
+                        if duration >= 0.5 and displacement >= 15.0:
                             event_id = _merge_event(
                                 event_records,
                                 "Running Activity",
@@ -359,6 +385,21 @@ def analyze_video_events(
 
     capture.release()
 
+    # Emit active overlaps at video end
+    for pair, state in overlap_state.items():
+        if not state["emitted"]:
+            duration = state["last_seen"] - state["start_time"]
+            if duration >= 0.5:
+                event_id = _merge_event(
+                    event_records,
+                    "Physical Altercation",
+                    state["start_time"],
+                    event_id,
+                    duration=max(0.5, duration),
+                    person_id=pair[0],
+                    people_count=2
+                )
+
     if crowd_state["start"] is not None and crowd_state["last_seen"] is not None and crowd_state["peak"] >= CROWD_THRESHOLD + 1:
         event_id = _merge_event(
             event_records,
@@ -376,7 +417,7 @@ def analyze_video_events(
                 displacement = math.dist(state["running_start_center"], state["previous_center"])
             duration = (state.get("last_seen") or state["running_start"]) - state["running_start"]
             
-            if duration >= 0.5 and displacement >= 40.0:
+            if duration >= 0.5 and displacement >= 15.0:
                 event_id = _merge_event(
                     event_records,
                     "Running Activity",
@@ -459,6 +500,21 @@ def analyze_video_events(
                 )
             if has_overlap:
                 detailed_desc += "High physical overlap indicates crowded congestion, collisions, or group altercation. "
+            if threat_detected:
+                detailed_desc += f"CRITICAL INCIDENT ALERT: {threat_reason} "
+        elif event.event == "Physical Altercation":
+            detailed_desc = (
+                f"A physical altercation was detected involving Person {event.person_id} and another subject. "
+                f"Close contact and bounding box overlap began at {event.start_time} and lasted for {duration:.2f} seconds "
+                f"until {event.end_time}. "
+            )
+            if vlm_desc and "unavailable" not in vlm_desc.lower() and "detected" not in vlm_desc.lower():
+                detailed_desc += f"Visual analysis confirms: {vlm_desc.strip()} "
+            else:
+                detailed_desc += (
+                    "The high spatial overlap between individual tracking bounding boxes suggests close physical contact, "
+                    "crowding, or potential struggle/altercation in the scene. "
+                )
             if threat_detected:
                 detailed_desc += f"CRITICAL INCIDENT ALERT: {threat_reason} "
         else:

@@ -1484,7 +1484,7 @@ function renderAnalysisEvents(events, video) {
     const time = event.start_time || "--:--:--";
     const description = applyPersonAliasesToText(event.description || "A surveillance incident was detected.");
     const duration = event.duration ? `${event.duration} seconds` : `${event.start_time || ""} - ${event.end_time || ""}`;
-    const pillClass = `event-pill ${event.event === "Crowd Formation" ? "pill-warm" : event.event === "Running Activity" ? "pill-danger" : "pill-cool"}`;
+    const pillClass = `event-pill ${event.event === "Crowd Formation" ? "pill-warm" : (event.event === "Running Activity" || event.event === "Physical Altercation") ? "pill-danger" : "pill-cool"}`;
     
     const isPerson = !!event.person_id;
     const nameLabel = isPerson ? (personAliases[event.person_id] || `Person ${event.person_id}`) : "Crowd / Area Event";
