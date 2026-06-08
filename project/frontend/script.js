@@ -360,7 +360,7 @@ function renderFilesList() {
     
     // Status / Duration text
     const isProcessing = video.processingStatus && video.processingStatus !== "Completed successfully!";
-    const statusText = isProcessing ? video.processingStatus : `Duration: ${video.metrics.length}`;
+    const statusText = isProcessing ? video.processingStatus : `Duration: ${video.durationLabel || video.metrics?.length || "unknown"}`;
     const statusClass = isProcessing ? "processing-status" : "";
     
     div.innerHTML = `
@@ -778,29 +778,27 @@ function renderObjectTimelineTracks(video) {
 function handleVideoUpload(file) {
   const fileId = "video_" + Date.now();
   const filename = file.name;
-  
-  // Choose config template or dynamically generate
-  const template = MOCK_TEMPLATE_CONFIGS["video_1"];
-  
+
   VIDEOS_DATABASE[fileId] = {
     id: fileId,
     filename: filename,
     breadcrumb: `Uploading / ${filename}`,
     startsAt: formatDate(new Date()),
-    durationSec: template.durationSec,
+    durationSec: 0,
     bannerStart: formatDate(new Date()),
-    timelineStart: template.timelineStart,
-    timelineEnd: template.timelineEnd,
-    timelineStartSec: template.timelineStartSec,
-    timelineEndSec: template.timelineEndSec,
+    timelineStart: "00:00:00",
+    timelineEnd: "00:00:00",
+    timelineStartSec: 0,
+    timelineEndSec: 0,
     fileBlobUrl: URL.createObjectURL(file),
     sourceFile: file,
     processingStatus: "Initializing...",
-    metrics: template.metrics,
-    chunks: template.chunks,
-    anomalies: template.anomalies,
-    objects: template.objects,
-    hudLabel: template.hudLabel
+    durationLabel: "Loading...",
+    metrics: { length: "Loading...", detected: "-", missing: "-", missingPct: "-", suspicious: 0 },
+    chunks: [],
+    anomalies: { timeJumps: [], brightnessSpikes: [] },
+    objects: [],
+    hudLabel: ""
   };
 
   renderFilesList();
@@ -863,6 +861,14 @@ function finalizeSimulation(fileId, durationSec) {
   video.processingStatus = "Completed successfully!";
   video.breadcrumb = `Active Stream / ${video.filename}`;
   video.durationSec = durationSec;
+  video.durationLabel = formatSec(durationSec);
+  video.timelineEnd = formatSec(durationSec);
+  video.metrics.length = formatSec(durationSec);
+  video.metrics.detected = "Event analysis ready";
+  video.metrics.missing = "-";
+  video.metrics.missingPct = "-";
+  video.metrics.suspicious = 0;
+  video.anomalies = { timeJumps: [], brightnessSpikes: [] };
   
   renderFilesList();
   loadVideo(fileId);
@@ -1303,7 +1309,7 @@ function updateTimeUI(video) {
 }
 
 function checkIfTimeInBlackout(video, pct) {
-  return video.anomalies.timeJumps.some(block => {
+  return (video.anomalies?.timeJumps || []).some(block => {
     return pct >= block.startPct && pct <= (block.startPct + block.widthPct);
   });
 }

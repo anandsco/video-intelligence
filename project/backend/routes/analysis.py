@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+import logging
 from pathlib import Path
 from threading import Thread
 
@@ -13,6 +14,7 @@ from storage.db import create_analysis_job, get_analysis_events, get_analysis_jo
 from utils.config import UPLOAD_DIR
 
 analysis_bp = Blueprint("analysis", __name__)
+logger = logging.getLogger(__name__)
 
 
 def _analysis_worker(video_id: str, filename: str, video_path: Path, jobs: dict) -> None:
@@ -25,7 +27,7 @@ def _analysis_worker(video_id: str, filename: str, video_path: Path, jobs: dict)
         jobs[video_id]["status"] = "completed"
         jobs[video_id]["result"] = result
     except Exception as exc:
-        current_app.logger.exception("Event analysis failed for %s", video_id)
+        logger.exception("Event analysis failed for %s", video_id)
         jobs[video_id]["status"] = "error"
         jobs[video_id]["error"] = str(exc)
         update_analysis_job(video_id, "error", summary=str(exc), result={"error": str(exc)})
