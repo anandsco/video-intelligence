@@ -168,6 +168,15 @@ def _calculate_overlap_pct(box1: Tuple[float, float, float, float], box2: Tuple[
     return float(max(intersection_area / area1, intersection_area / area2))
 
 
+def _is_negated(text: str, keyword: str) -> bool:
+    idx = text.lower().find(keyword.lower())
+    if idx == -1:
+        return False
+    context = text[max(0, idx - 40):idx].lower()
+    negations = ["no ", "not ", "none ", "never ", "without ", "neither ", "clear of ", "absence of "]
+    return any(neg in context for neg in negations)
+
+
 def analyze_video_events(
     video_id: str,
     filename: str,
@@ -181,7 +190,7 @@ def analyze_video_events(
 
     progress("Loading event analysis model")
     model = _load_model()
-    tracker_cfg = "bytetrack.yaml"
+    tracker_cfg = "botsort.yaml"
     device, use_half = _runtime_device()
     capture = cv2.VideoCapture(str(video_path))
     if not capture.isOpened():
@@ -431,6 +440,11 @@ def analyze_video_events(
     progress("Stage: building event clips")
     final_events: List[SurveillanceEvent] = []
     seen_people: Dict[int, Dict[str, str | float]] = {}
+    
+    gun_keywords = ["gun", "shoot", "firearm", "weapon", "pistol", "bullet", "rifle", "revolver", "muzzle", "recoil", "shot"]
+    fight_keywords = ["brawl", "fight", "struggle", "assault", "physical fight", "punch", "attack", "altercation", "shove", "hitting"]
+    bag_keywords = ["abandoned", "unattended", "left behind", "suspicious bag", "package"]
+
     for event in event_records:
         start_seconds = 0.0
         end_seconds = 0.0
@@ -458,16 +472,44 @@ def analyze_video_events(
         threat_detected = False
         threat_reason = ""
         vlm_lower = vlm_desc.lower()
-        if any(kw in vlm_lower for kw in ["gun", "shoot", "firearm", "weapon", "pistol", "bullet", "rifle", "revolver", "muzzle", "recoil", "shot"]):
-            threat_detected = True
-            threat_reason = "Visual evidence of a firearm, weapon brandishing, or shooting activity was reported."
-        elif any(kw in vlm_lower for kw in ["brawl", "fight", "struggle", "assault", "physical fight", "punch", "attack"]):
-            threat_detected = True
-            threat_reason = "Visual evidence of a physical fight, struggle, or brawl was reported."
-        elif any(kw in vlm_lower for kw in ["abandoned", "unattended", "left behind", "suspicious bag", "package"]):
-            threat_detected = True
-            threat_reason = "An unattended package or abandoned bag/luggage was observed in the scene."
         
+        # Check gunshots (making sure they are not negated!)
+        for kw in gun_keywords:
+            if kw in vlm_lower and not _is_negated(vlm_lower, kw):
+                threat_detected = True
+                threat_reason = f"Visual evidence of a firearm or shooting ({kw}) was reported."
+                break
+        
+        # Check fights if not already triggered
+        if not threat_detected:
+            for kw in fight_keywords:
+                if kw in vlm_lower and not _is_negated(vlm_lower, kw):
+                    threat_detected = True
+                    threat_reason = f"Visual evidence of a physical struggle ({kw}) was reported."
+                    break
+                    
+        # Check abandoned bags if not already triggered
+        if not threat_detected:
+            for kw in bag_keywords:
+                if kw in vlm_lower and not _is_negated(vlm_lower, kw):
+                    threat_detected = True
+                    threat_reason = f"Visual evidence of an unattended package or bag ({kw}) was reported."
+                    break
+
+        # Validate Physical Altercation events against VLM description
+        if event.event == "Physical Altercation":
+            has_fight_keywords = False
+            if vlm_desc and "unavailable" not in vlm_desc.lower():
+                for kw in fight_keywords:
+                    if kw in vlm_lower and not _is_negated(vlm_lower, kw):
+                        has_fight_keywords = True
+                        break
+            
+            # Discard false brawl alarms for sitting/talking/laughing people if VLM is online
+            if vlm_desc and "unavailable" not in vlm_desc.lower() and not has_fight_keywords:
+                progress(f"Discarding false Physical Altercation event {event.event_id} (confirmed talking/laughing by VLM)")
+                continue
+
         if event.event == "Running Activity":
             detailed_desc = (
                 f"Subject Person {event.person_id} was observed running. "

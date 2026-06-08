@@ -1541,6 +1541,24 @@ function renderAnalysisSummary(events, people) {
   const eventTypes = [...new Set(currentAnalysisEvents.map((event) => event.event))];
   const firstEvent = currentAnalysisEvents[0];
   const lastEvent = currentAnalysisEvents[currentAnalysisEvents.length - 1];
+  const video = VIDEOS_DATABASE[activeVideoId];
+  const durationSec = video ? video.durationSec : 60;
+
+  // Compute threat category
+  let threatScore = "LOW";
+  let threatColor = "#22c55e"; // green
+  if (currentAnalysisEvents.some(e => e.event === "Physical Altercation")) {
+    threatScore = "CRITICAL";
+    threatColor = "var(--danger-accent)";
+  } else if (currentAnalysisEvents.some(e => e.event === "Running Activity")) {
+    threatScore = "HIGH";
+    threatColor = "var(--danger-hover)";
+  } else if (currentAnalysisEvents.some(e => e.event === "Crowd Formation")) {
+    threatScore = "MEDIUM";
+    threatColor = "#eab308"; // yellow
+  }
+
+  const { subjectBarsHtml, svgTimeline } = renderSvgCharts(currentAnalysisEvents, people, durationSec);
 
   const card = document.createElement("div");
   card.className = "analysis-summary-card";
@@ -1549,10 +1567,46 @@ function renderAnalysisSummary(events, people) {
     <div class="summary-header">
       <div>
         <div class="summary-eyebrow">Analysis Summary (All Events Combined)</div>
-        <h3>${buildSummaryLead(events, people)}</h3>
+        <h3>${buildSummaryLead(currentAnalysisEvents, people)}</h3>
       </div>
       <div class="summary-pill">${eventTypes.join(" • ") || "No events"}</div>
     </div>
+    
+    <div class="summary-narrative-box">
+      <p class="narrative-text">${buildNarrativeParagraph(currentAnalysisEvents, people)}</p>
+    </div>
+
+    <div class="summary-metrics-row">
+      <div class="summary-gauge-widget">
+        <span class="widget-label">Threat Level</span>
+        <span class="widget-value" style="color: ${threatColor}; font-weight: 800;">${threatScore}</span>
+      </div>
+      <div class="summary-gauge-widget">
+        <span class="widget-label">Incident Density</span>
+        <span class="widget-value">${((totalEvents / Math.max(1, durationSec)) * 60).toFixed(1)} /min</span>
+      </div>
+      <div class="summary-gauge-widget">
+        <span class="widget-label">Total Subjects</span>
+        <span class="widget-value">${totalPeople} Tracked</span>
+      </div>
+    </div>
+
+    <!-- Visual Graphs Row -->
+    <div class="summary-charts-row">
+      <div class="chart-col">
+        <span class="chart-title">Activity Timeline Trend</span>
+        <div class="chart-container">
+          ${svgTimeline}
+        </div>
+      </div>
+      <div class="chart-col">
+        <span class="chart-title">Subject Activity Share</span>
+        <div class="chart-container flex-col">
+          ${subjectBarsHtml}
+        </div>
+      </div>
+    </div>
+
     <div class="summary-grid">
       <div class="summary-item">
         <span class="summary-label">First event</span>
@@ -1564,12 +1618,132 @@ function renderAnalysisSummary(events, people) {
       </div>
       <div class="summary-item">
         <span class="summary-label">Key finding</span>
-        <span class="summary-value">${buildKeyFinding(events, people)}</span>
+        <span class="summary-value">${buildKeyFinding(currentAnalysisEvents, people)}</span>
       </div>
     </div>
   `;
 
   dom.eventPanel.appendChild(card);
+}
+
+function buildNarrativeParagraph(events, people) {
+  if (!events.length) {
+    return "No incidents or anomalies were recorded during this surveillance run. The monitoring area remained secure with pedestrian motion within standard parameters.";
+  }
+  
+  const crowdCount = Math.max(...events.filter(e => e.event === "Crowd Formation").map(e => e.people_count || 0), 0);
+  const runningEvents = events.filter(e => e.event === "Running Activity");
+  const altercationEvents = events.filter(e => e.event === "Physical Altercation");
+  const activeNames = people.map(p => personAliases[p.person_id] || p.label);
+  
+  let text = `During the surveillance period, a total of ${events.length} event(s) were logged involving ${people.length} tracked subject(s) (${activeNames.join(', ')}). `;
+  
+  if (altercationEvents.length > 0) {
+    text += `A physical struggle or altercation was detected, indicating a critical security incident. `;
+  }
+  if (runningEvents.length > 0) {
+    text += `Running movement was identified, with subjects showing elevated velocity peaks. `;
+  }
+  if (crowdCount > 0) {
+    text += `Pedestrian accumulation formed a crowd peaking at ${crowdCount} individuals, which may obstruct egress routes. `;
+  }
+  
+  text += "Immediate supervisor review is recommended. Forensic video clips have been generated for all logged incidents.";
+  return text;
+}
+
+function renderSvgCharts(events, people, videoDuration) {
+  if (!videoDuration) videoDuration = 60;
+  
+  // 1. Calculate subject activity duration
+  const subjectActivity = {};
+  events.forEach(event => {
+    if (event.person_id) {
+      const duration = event.duration || 5;
+      subjectActivity[event.person_id] = (subjectActivity[event.person_id] || 0) + duration;
+    }
+  });
+  
+  // Create SVG for Subject Involvement
+  let subjectBarsHtml = "";
+  const maxActivity = Math.max(...Object.values(subjectActivity), 1);
+  people.forEach((person, index) => {
+    const act = subjectActivity[person.person_id] || 0;
+    const pct = (act / maxActivity) * 100;
+    const name = personAliases[person.person_id] || person.label;
+    const color = `hsl(${(index * 75) % 360}, 65%, 55%)`;
+    
+    subjectBarsHtml += `
+      <div class="chart-bar-row">
+        <span class="chart-bar-label" title="${name}">${name}</span>
+        <div class="chart-bar-track">
+          <div class="chart-bar-fill" style="width: ${pct}%; background-color: ${color};"></div>
+        </div>
+        <span class="chart-bar-value">${act}s</span>
+      </div>
+    `;
+  });
+  
+  if (!people.length) {
+    subjectBarsHtml = `<div class="empty-chart-text">No subject-specific activity recorded.</div>`;
+  }
+
+  // 2. SVG Timeline Activity Line
+  const totalSteps = 20;
+  const stepSec = videoDuration / totalSteps;
+  const activityArray = Array(totalSteps).fill(0);
+  
+  events.forEach(event => {
+    const startSec = parseTimeToSeconds(event.start_time);
+    const endSec = parseTimeToSeconds(event.end_time);
+    const startIndex = Math.floor(startSec / stepSec);
+    const endIndex = Math.floor(endSec / stepSec);
+    for (let i = Math.max(0, startIndex); i <= Math.min(totalSteps - 1, endIndex); i++) {
+      activityArray[i] += (event.event === "Physical Altercation" || event.event === "Running Activity") ? 5 : 2;
+    }
+  });
+  
+  const maxVal = Math.max(...activityArray, 1);
+  const width = 450;
+  const height = 80;
+  const padding = 10;
+  
+  const points = activityArray.map((val, idx) => {
+    const x = padding + (idx / (totalSteps - 1)) * (width - 2 * padding);
+    const y = height - padding - (val / maxVal) * (height - 2 * padding);
+    return `${x},${y}`;
+  });
+  
+  const polylinePoints = points.join(" ");
+  const fillPoints = `${padding},${height - padding} ${polylinePoints} ${width - padding},${height - padding}`;
+
+  const svgTimeline = `
+    <svg viewBox="0 0 ${width} ${height}" class="summary-svg-chart" style="width: 100%; height: auto; display: block;">
+      <defs>
+        <linearGradient id="chartGrad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="var(--primary-accent)" stop-opacity="0.3"/>
+          <stop offset="100%" stop-color="var(--primary-accent)" stop-opacity="0.0"/>
+        </linearGradient>
+      </defs>
+      <line x1="${padding}" y1="${height/2}" x2="${width - padding}" y2="${height/2}" stroke="var(--panel-border)" stroke-dasharray="2"/>
+      <line x1="${padding}" y1="${height - padding}" x2="${width - padding}" y2="${height - padding}" stroke="var(--panel-border)"/>
+      <polygon points="${fillPoints}" fill="url(#chartGrad)"/>
+      <polyline points="${polylinePoints}" fill="none" stroke="var(--primary-accent)" stroke-width="2" stroke-linecap="round"/>
+      ${points.map((pt) => `<circle cx="${pt.split(',')[0]}" cy="${pt.split(',')[1]}" r="2" fill="var(--info-accent)"/>`).join("")}
+    </svg>
+  `;
+
+  return { subjectBarsHtml, svgTimeline };
+}
+
+function parseTimeToSeconds(timeStr) {
+  if (!timeStr) return 0;
+  const parts = timeStr.split(":");
+  if (parts.length < 3) return 0;
+  const hrs = parseFloat(parts[0]);
+  const mins = parseFloat(parts[1]);
+  const secs = parseFloat(parts[2]);
+  return hrs * 3600 + mins * 60 + secs;
 }
 
 function buildSummaryLead(events, people) {
