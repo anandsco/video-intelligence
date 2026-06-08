@@ -12,6 +12,11 @@ import cv2
 import numpy as np
 from ultralytics import YOLO
 
+try:
+    import torch
+except Exception:  # pragma: no cover - torch is expected on the GPU server
+    torch = None
+
 from models.event_schema import EventAnalysisResult, SurveillanceEvent
 from services.event_tracking import make_tracked_detection
 from services.ffmpeg_service import create_event_clip
@@ -45,7 +50,22 @@ def _parse_timestamp(value: str) -> float:
 
 def _load_model() -> YOLO:
     model_path = YOLO_MODEL_PATH or "yolov8n.pt"
-    return YOLO(model_path)
+    try:
+        return YOLO(model_path)
+    except AttributeError as exc:
+        if "C3k2" in str(exc):
+            raise RuntimeError(
+                "Your YOLO weights were saved with a newer Ultralytics architecture than the one installed here. "
+                "Install the same Ultralytics version that was used to train/export the model, or re-export the model "
+                "to ONNX/TensorRT/torchscript."
+            ) from exc
+        raise
+
+
+def _runtime_device() -> tuple[str, bool]:
+    if torch is not None and torch.cuda.is_available():
+        return "cuda:0", True
+    return "cpu", False
 
 
 def _point_in_polygon(point: Tuple[float, float], polygon: List[Tuple[float, float]]) -> bool:
@@ -97,6 +117,7 @@ def analyze_video_events(
     progress("Loading event analysis model")
     model = _load_model()
     tracker_cfg = "bytetrack.yaml"
+    device, use_half = _runtime_device()
     capture = cv2.VideoCapture(str(video_path))
     if not capture.isOpened():
         raise RuntimeError("Unable to open video for analysis")
@@ -135,7 +156,11 @@ def analyze_video_events(
                 verbose=False,
                 persist=True,
                 tracker=tracker_cfg,
-                device=0,
+                device=device,
+                half=use_half,
+                conf=0.25,
+                imgsz=640,
+                batch=min(ANALYSIS_BATCH_SIZE, len(batch_frames)),
             )
         except Exception:
             results = model.track(
@@ -143,6 +168,11 @@ def analyze_video_events(
                 verbose=False,
                 persist=True,
                 tracker=tracker_cfg,
+                device=device,
+                half=use_half,
+                conf=0.25,
+                imgsz=640,
+                batch=min(ANALYSIS_BATCH_SIZE, len(batch_frames)),
             )
         for frame, frame_no, result in zip(batch_frames, batch_indices, results):
             timestamp = frame_no / fps
