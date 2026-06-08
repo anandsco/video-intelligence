@@ -1219,11 +1219,11 @@ input[type="checkbox"]:checked + .checkbox-custom::after {
 
 .event-modal-content {
   width: min(1000px, 100%);
-  background: rgba(21, 24, 41, 0.95);
-  border: 1px solid rgba(99, 102, 241, 0.2);
+  background: var(--panel-bg);
+  border: 1px solid var(--panel-border);
   border-radius: 24px;
   padding: 28px;
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5), 0 0 40px rgba(99, 102, 241, 0.1);
+  box-shadow: var(--panel-shadow);
   position: relative;
   transform: scale(0.95);
   transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
@@ -1363,7 +1363,7 @@ input[type="checkbox"]:checked + .checkbox-custom::after {
 }
 
 .event-modal-desc-wrapper {
-  background: rgba(0, 0, 0, 0.2);
+  background: var(--bg-color);
   border: 1px solid var(--panel-border);
   border-radius: 12px;
   padding: 14px;

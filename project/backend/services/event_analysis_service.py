@@ -229,10 +229,34 @@ def _sample_frames(video_path: Path, start: float, end: float, sample_count: int
     return frame_paths
 
 
-def _clip_event(video_path: Path, event_id: int, start: float, end: float) -> Path:
+def _get_color(track_id: int) -> Tuple[int, int, int]:
+    palette = [
+        (56, 56, 255),    # Coral Red
+        (64, 159, 255),   # Orange
+        (86, 205, 255),   # Yellow
+        (192, 192, 75),   # Teal
+        (235, 162, 54),   # Blue
+        (255, 102, 153),  # Purple
+        (132, 99, 255),   # Pink
+        (60, 76, 231),    # Soft Red
+        (113, 204, 46),   # Green
+        (219, 152, 52),   # Sky Blue
+        (182, 89, 155),   # Amethyst
+        (15, 196, 241),   # Sun Yellow
+        (34, 126, 230),   # Carrot
+        (156, 188, 26),   # Turquoise
+    ]
+    return palette[(track_id - 1) % len(palette)]
+
+
+def _clip_event(video_path: Path, event_id: int, start: float, end: float, video_id: str) -> Path:
     clip_path = ANALYSIS_CLIP_DIR / f"event_{event_id:03d}.mp4"
-    create_event_clip(video_path, clip_path, max(0.0, start - EVENT_PADDING_SECONDS), end + EVENT_PADDING_SECONDS)
+    annotated_video_path = ANALYSIS_CLIP_DIR / f"annotated_{video_id}.mp4"
+    src_path = annotated_video_path if annotated_video_path.exists() else video_path
+    reencode = (src_path == annotated_video_path)
+    create_event_clip(src_path, clip_path, max(0.0, start - EVENT_PADDING_SECONDS), end + EVENT_PADDING_SECONDS, reencode=reencode)
     return clip_path
+
 
 
 def _build_summary(events: List[SurveillanceEvent], persons: List[Dict[str, str | float]]) -> str:
@@ -337,25 +361,25 @@ def analyze_video_events(
 
     progress("Beginning frame processing")
     progress("Stage: detecting people")
-    while True:
-        batch_frames: List[np.ndarray] = []
-        batch_indices: List[int] = []
-        for _ in range(ANALYSIS_BATCH_SIZE):
-            ok, frame = capture.read()
-            if not ok:
-                break
-            if frame_index % ANALYSIS_FRAME_STEP != 0:
-                frame_index += 1
-                continue
-            batch_frames.append(frame)
-            batch_indices.append(frame_index)
-            frame_index += 1
-        if not batch_frames:
-            if capture.get(cv2.CAP_PROP_POS_FRAMES) >= total_frames:
-                break
-            continue
 
-        for frame, frame_no in zip(batch_frames, batch_indices):
+    # Get width, height and initialize VideoWriter
+    width = int(capture.get(cv2.CAP_PROP_FRAME_WIDTH) or 1920)
+    height = int(capture.get(cv2.CAP_PROP_FRAME_HEIGHT) or 1080)
+    annotated_video_path = ANALYSIS_CLIP_DIR / f"annotated_{video_id}.mp4"
+    fourcc = cv2.VideoWriter_fourcc(*'mp4v')
+    video_writer = cv2.VideoWriter(str(annotated_video_path), fourcc, fps, (width, height))
+
+    active_tracks = []
+
+    while True:
+        ok, frame = capture.read()
+        if not ok:
+            break
+
+        timestamp = frame_index / fps
+        is_step = (frame_index % ANALYSIS_FRAME_STEP == 0)
+
+        if is_step:
             try:
                 results = model.predict(
                     frame,
@@ -375,7 +399,6 @@ def analyze_video_events(
                     imgsz=640,
                 )
             result = results[0]
-            timestamp = frame_no / fps
             
             # Extract detections for person class (0)
             detections = []
@@ -499,7 +522,7 @@ def analyze_video_events(
                         if state["running_start_center"] is not None:
                             displacement = math.dist(state["running_start_center"], current_center)
                         
-                        # Only emit if speed was sustained and displacement exceeds 15px (prevents minor sitting/talking jitter)
+                        # Only emit if speed was sustained and displacement exceeds 15px
                         if duration >= 0.5 and displacement >= 15.0:
                             event_id = _merge_event(
                                 event_records,
@@ -515,11 +538,35 @@ def analyze_video_events(
                 state["previous_center"] = track.centroid
                 state["previous_timestamp"] = timestamp
 
-            if frame_no % max(1, int(fps)) == 0:
-                progress(f"Processed frame {frame_no + 1}/{total_frames or '?'}")
-                progress(f"Stage: detecting people ({frame_no + 1}/{total_frames or '?'})")
+        # Annotate frame with bounding boxes and text labels
+        for track in active_tracks:
+            track_id = track["id"]
+            seq_id = track_id_map.get(track_id, track_id)
+            box = track["box"]
+            color = _get_color(seq_id)
+            
+            x1, y1, x2, y2 = map(int, box)
+            cv2.rectangle(frame, (x1, y1), (x2, y2), color, 2)
+            
+            label = f"Person {seq_id}"
+            (w, h), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.6, 1)
+            text_y = max(y1, 20)
+            cv2.rectangle(frame, (x1, text_y - 20), (x1 + w, text_y), color, -1)
+            cv2.putText(frame, label, (x1, text_y - 5), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 1, cv2.LINE_AA)
+
+        # Write the annotated frame
+        if video_writer is not None:
+            video_writer.write(frame)
+
+        if (frame_index + 1) % max(1, int(fps)) == 0:
+            progress(f"Processed frame {frame_index + 1}/{total_frames or '?'}")
+            progress(f"Stage: detecting people ({frame_index + 1}/{total_frames or '?'})")
+            
+        frame_index += 1
 
     capture.release()
+    if video_writer is not None:
+        video_writer.release()
 
     # Emit active overlaps at video end
     for pair, state in overlap_state.items():
@@ -563,6 +610,7 @@ def analyze_video_events(
                     person_id=track_id,
                 )
 
+
     # Consolidate and enrich events with clips and descriptions.
     progress("Stage: building event clips")
     final_events: List[SurveillanceEvent] = []
@@ -581,7 +629,7 @@ def analyze_video_events(
         except Exception:
             start_seconds = 0.0
             end_seconds = 0.0
-        clip_path = _clip_event(video_path, event.event_id, start_seconds, end_seconds)
+        clip_path = _clip_event(video_path, event.event_id, start_seconds, end_seconds, video_id)
         progress(f"Stage: sampling frames for {event.event}")
         frame_paths = _sample_frames(video_path, start_seconds, end_seconds)
         progress(f"Stage: generating description for {event.event}")

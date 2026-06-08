@@ -1882,6 +1882,18 @@ function renderPeopleList(people) {
       if (event.target.closest(".person-name-input") || event.target.closest(".person-focus-btn")) return;
       selectedPersonId = selectedPersonId == person.person_id ? null : person.person_id;
       renderAnalysisEvents(currentAnalysisEvents, VIDEOS_DATABASE[activeVideoId]);
+      
+      if (selectedPersonId == person.person_id) {
+        const firstEvent = currentAnalysisEvents.find((evt) => {
+          if (!evt.person_id) return false;
+          const strVal = String(evt.person_id);
+          const matches = strVal.match(/\d+/g) || [];
+          return matches.some((numStr) => parseInt(numStr, 10) === person.person_id);
+        });
+        if (firstEvent) {
+          openEventModal(firstEvent);
+        }
+      }
     });
     dom.peopleList.appendChild(personCard);
   });
