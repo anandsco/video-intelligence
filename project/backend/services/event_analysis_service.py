@@ -20,7 +20,7 @@ except Exception:  # pragma: no cover - torch is expected on the GPU server
 from models.event_schema import EventAnalysisResult, SurveillanceEvent
 from services.event_tracking import make_tracked_detection
 from services.ffmpeg_service import create_event_clip
-from services.llama_vision import describe_event_frames
+from services.llama_vision import describe_event_frames, detect_events_from_video
 from storage.db import store_analysis_event, update_analysis_job
 from utils.config import (
     ANALYSIS_BATCH_SIZE,
@@ -229,6 +229,118 @@ def _sample_frames(video_path: Path, start: float, end: float, sample_count: int
     return frame_paths
 
 
+def _sample_full_video_frames(video_path: Path, max_samples: int = 20) -> List[Path]:
+    capture = cv2.VideoCapture(str(video_path))
+    if not capture.isOpened():
+        return []
+    fps = capture.get(cv2.CAP_PROP_FPS) or 25.0
+    total_frames = int(capture.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+    if total_frames <= 0:
+        capture.release()
+        return []
+    num_samples = min(max_samples, total_frames)
+    frame_indices = np.linspace(0, total_frames - 1, num=num_samples, dtype=int)
+    frame_paths: List[Path] = []
+    for i, frame_no in enumerate(frame_indices):
+        capture.set(cv2.CAP_PROP_POS_FRAMES, int(frame_no))
+        ok, frame = capture.read()
+        if not ok:
+            continue
+        timestamp_sec = frame_no / fps
+        time_text = _timestamp(timestamp_sec).split(".")[0]
+        (w, h), _ = cv2.getTextSize(time_text, cv2.FONT_HERSHEY_SIMPLEX, 0.8, 2)
+        cv2.rectangle(frame, (10, 10), (15 + w, 25 + h), (0, 0, 0), -1)
+        cv2.putText(frame, time_text, (12, 18 + h), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (255, 255, 255), 2, cv2.LINE_AA)
+        out_path = ANALYSIS_CLIP_DIR / f"full_sample_{frame_no}_{i}.jpg"
+        cv2.imwrite(str(out_path), frame)
+        frame_paths.append(out_path)
+    capture.release()
+    return frame_paths
+
+
+def _track_and_clip_segment(
+    video_path: Path,
+    start_sec: float,
+    end_sec: float,
+    event_id: int,
+    video_id: str,
+    model,
+    device,
+    use_half
+) -> Tuple[Path, List[int]]:
+    capture = cv2.VideoCapture(str(video_path))
+    if not capture.isOpened():
+        return None, []
+    fps = capture.get(cv2.CAP_PROP_FPS) or 25.0
+    total_frames = int(capture.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+    width = int(capture.get(cv2.CAP_PROP_FRAME_WIDTH) or 1920)
+    height = int(capture.get(cv2.CAP_PROP_FRAME_HEIGHT) or 1080)
+    start_sec = max(0.0, start_sec - EVENT_PADDING_SECONDS)
+    end_sec = min(total_frames / fps, end_sec + EVENT_PADDING_SECONDS)
+    start_frame = int(start_sec * fps)
+    end_frame = int(end_sec * fps)
+    capture.set(cv2.CAP_PROP_POS_FRAMES, start_frame)
+    temp_segment_path = ANALYSIS_CLIP_DIR / f"temp_segment_{video_id}_{event_id}.mp4"
+    fourcc = cv2.VideoWriter_fourcc(*'mp4v')
+    video_writer = cv2.VideoWriter(str(temp_segment_path), fourcc, fps, (width, height))
+    segment_tracker = CustomTracker(iou_threshold=0.15, max_lost_frames=15, max_distance=350.0)
+    track_id_map: Dict[int, int] = {}
+    involved_person_ids = set()
+    active_tracks = []
+    frame_index = start_frame
+    while frame_index <= end_frame:
+        ok, frame = capture.read()
+        if not ok:
+            break
+        is_step = ((frame_index - start_frame) % ANALYSIS_FRAME_STEP == 0)
+        if is_step:
+            try:
+                results = model.predict(frame, verbose=False, device=device, half=use_half, conf=0.25, imgsz=640)
+            except Exception:
+                results = model.predict(frame, verbose=False, device=device, half=use_half, conf=0.25, imgsz=640)
+            result = results[0]
+            detections = []
+            for box in result.boxes:
+                cls_id = int(box.cls[0]) if box.cls is not None else -1
+                if cls_id != 0:
+                    continue
+                xyxy = box.xyxy[0].tolist()
+                box_tuple = tuple(map(float, xyxy))
+                confidence = float(box.conf[0]) if box.conf is not None else 0.0
+                if confidence < TRACK_CONFIDENCE_THRESHOLD:
+                    continue
+                detections.append((box_tuple, confidence))
+            active_tracks = segment_tracker.update(detections)
+        for track in active_tracks:
+            track_id = track["id"]
+            if track_id not in track_id_map:
+                track_id_map[track_id] = len(track_id_map) + 1
+            seq_id = track_id_map[track_id]
+            involved_person_ids.add(seq_id)
+            box = track["box"]
+            color = _get_color(seq_id)
+            x1, y1, x2, y2 = map(int, box)
+            cv2.rectangle(frame, (x1, y1), (x2, y2), color, 2)
+            label = f"Person {seq_id}"
+            (w, h), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.6, 1)
+            text_y = max(y1, 20)
+            cv2.rectangle(frame, (x1, text_y - 20), (x1 + w, text_y), color, -1)
+            cv2.putText(frame, label, (x1, text_y - 5), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 1, cv2.LINE_AA)
+        video_writer.write(frame)
+        frame_index += 1
+    capture.release()
+    if video_writer is not None:
+        video_writer.release()
+    clip_path = ANALYSIS_CLIP_DIR / f"event_{event_id:03d}.mp4"
+    duration = max(0.5, (end_frame - start_frame) / fps)
+    create_event_clip(temp_segment_path, clip_path, 0.0, duration, reencode=True)
+    try:
+        temp_segment_path.unlink(missing_ok=True)
+    except Exception:
+        pass
+    return clip_path, sorted(list(involved_person_ids))
+
+
 def _get_color(track_id: int) -> Tuple[int, int, int]:
     palette = [
         (56, 56, 255),    # Coral Red
@@ -247,6 +359,7 @@ def _get_color(track_id: int) -> Tuple[int, int, int]:
         (156, 188, 26),   # Turquoise
     ]
     return palette[(track_id - 1) % len(palette)]
+
 
 
 def _clip_event(video_path: Path, event_id: int, start: float, end: float, video_id: str) -> Path:
@@ -348,429 +461,411 @@ def analyze_video_events(
     fps = capture.get(cv2.CAP_PROP_FPS) or 25.0
     total_frames = int(capture.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
     duration_sec = total_frames / fps if total_frames else 0.0
-
-    track_state: Dict[int, Dict] = {}
-    track_id_map: Dict[int, int] = {}
-    overlap_state: Dict[Tuple[int, int], Dict] = {}
-    overlap_records: List[Dict] = []
-    event_records: List[SurveillanceEvent] = []
-    event_id = 1
-    frame_index = 0
-    crowd_state = {"start": None, "last_seen": None, "peak": 0}
-    tracker = CustomTracker(iou_threshold=0.15, max_lost_frames=15, max_distance=120.0)
-
-    progress("Beginning frame processing")
-    progress("Stage: detecting people")
-
-    # Get width, height and initialize VideoWriter
     width = int(capture.get(cv2.CAP_PROP_FRAME_WIDTH) or 1920)
     height = int(capture.get(cv2.CAP_PROP_FRAME_HEIGHT) or 1080)
-    annotated_video_path = ANALYSIS_CLIP_DIR / f"annotated_{video_id}.mp4"
-    fourcc = cv2.VideoWriter_fourcc(*'mp4v')
-    video_writer = cv2.VideoWriter(str(annotated_video_path), fourcc, fps, (width, height))
+    capture.release()
 
-    active_tracks = []
+    event_records: List[SurveillanceEvent] = []
+    seen_people: Dict[int, Dict[str, str | float]] = {}
+    event_id = 1
 
-    while True:
-        ok, frame = capture.read()
-        if not ok:
-            break
-
-        timestamp = frame_index / fps
-        is_step = (frame_index % ANALYSIS_FRAME_STEP == 0)
-
-        if is_step:
+    # 1. VLM-First Event Detection
+    progress("Stage: sampling full video frames for VLM analysis")
+    sampled_frames = _sample_full_video_frames(video_path, max_samples=20)
+    
+    vlm_events = []
+    if sampled_frames:
+        progress("Stage: sending frames to Llama Vision for event detection")
+        vlm_events = detect_events_from_video(sampled_frames)
+        # Clean up sampled frames
+        for f in sampled_frames:
             try:
-                results = model.predict(
-                    frame,
-                    verbose=False,
-                    device=device,
-                    half=use_half,
-                    conf=0.25,
-                    imgsz=640,
-                )
+                f.unlink(missing_ok=True)
             except Exception:
-                results = model.predict(
-                    frame,
-                    verbose=False,
-                    device=device,
-                    half=use_half,
-                    conf=0.25,
-                    imgsz=640,
-                )
-            result = results[0]
-            
-            # Extract detections for person class (0)
-            detections = []
-            for box in result.boxes:
-                cls_id = int(box.cls[0]) if box.cls is not None else -1
-                if cls_id != 0:
-                    continue
-                xyxy = box.xyxy[0].tolist()
-                box_tuple = tuple(map(float, xyxy))
-                confidence = float(box.conf[0]) if box.conf is not None else 0.0
-                if confidence < TRACK_CONFIDENCE_THRESHOLD:
-                    continue
-                detections.append((box_tuple, confidence))
-            
-            # Update custom tracker
-            active_tracks = tracker.update(detections)
-            
-            tracked_people = []
-            for track in active_tracks:
-                track_id = track["id"]
-                if track_id not in track_id_map:
-                    track_id_map[track_id] = len(track_id_map) + 1
-                seq_id = track_id_map[track_id]
+                pass
                 
-                tracked_people.append(make_tracked_detection(seq_id, track["box"], track["confidence"]))
-
-            # Calculate bounding box overlaps in this frame to detect brawls or physical altercation
-            active_overlaps = set()
-            for i in range(len(tracked_people)):
-                for j in range(i + 1, len(tracked_people)):
-                    p1 = tracked_people[i]
-                    p2 = tracked_people[j]
-                    overlap = _calculate_overlap_pct(p1.box, p2.box)
-                    if overlap > 0.30:
-                        pair = (min(p1.track_id, p2.track_id), max(p1.track_id, p2.track_id))
-                        active_overlaps.add(pair)
-                        
-                        overlap_records.append({
-                            "timestamp": timestamp,
-                            "person_1": p1.track_id,
-                            "person_2": p2.track_id,
-                            "overlap_pct": overlap
-                        })
-                        
-                        state = overlap_state.setdefault(pair, {
-                            "start_time": timestamp,
-                            "last_seen": timestamp,
-                            "peak_overlap": overlap,
-                            "emitted": False
-                        })
-                        state["last_seen"] = timestamp
-                        state["peak_overlap"] = max(state["peak_overlap"], overlap)
-
-            # Check for ended overlaps and emit Physical Altercation events
-            for pair, state in list(overlap_state.items()):
-                if pair not in active_overlaps:
-                    duration = state["last_seen"] - state["start_time"]
-                    if duration >= 0.5 and not state["emitted"]:
-                        event_id = _merge_event(
-                            event_records,
-                            "Physical Altercation",
-                            state["start_time"],
-                            event_id,
-                            duration=max(0.5, duration),
-                            person_id=f"{pair[0]} & Person {pair[1]}",
-                            people_count=2
-                        )
-                        state["emitted"] = True
-                    if timestamp - state["last_seen"] > 2.0:
-                        overlap_state.pop(pair, None)
-
-            person_count = len(tracked_people)
-            if person_count > CROWD_THRESHOLD:
-                if crowd_state["start"] is None:
-                    crowd_state["start"] = timestamp
-                    crowd_state["peak"] = person_count
-                crowd_state["last_seen"] = timestamp
-                crowd_state["peak"] = max(crowd_state["peak"], person_count)
-            elif crowd_state["start"] is not None:
-                if crowd_state["last_seen"] is not None and timestamp - crowd_state["last_seen"] <= 2.0:
-                    crowd_state["last_seen"] = timestamp
+    # If VLM successfully detected events, process them in an Event-First manner
+    if vlm_events:
+        progress(f"Llama Vision detected {len(vlm_events)} events. Starting targeted tracking...")
+        for raw_evt in vlm_events:
+            evt_name = raw_evt.get("event") or "Notable Event"
+            start_str = raw_evt.get("start_time") or "00:00:00"
+            end_str = raw_evt.get("end_time") or "00:00:00"
+            evt_desc = raw_evt.get("description") or "A security event was detected."
+            
+            try:
+                start_sec = _parse_timestamp(start_str)
+                end_sec = _parse_timestamp(end_str)
+            except Exception:
+                start_sec = 0.0
+                end_sec = duration_sec
+                
+            if start_sec >= end_sec:
+                end_sec = min(duration_sec, start_sec + 2.0)
+                
+            progress(f"Stage: tracking people for event {event_id} ({evt_name} at {start_str} - {end_str})")
+            
+            # Run YOLO/tracking during the event time window
+            clip_path, involved_ids = _track_and_clip_segment(
+                video_path, start_sec, end_sec, event_id, video_id, model, device, use_half
+            )
+            
+            if not clip_path:
+                continue
+                
+            # Format combined person_id string
+            person_id_str = None
+            if involved_ids:
+                if len(involved_ids) > 1:
+                    person_id_str = f"{involved_ids[0]} & Person " + " & Person ".join(str(x) for x in involved_ids[1:])
                 else:
-                    if crowd_state["last_seen"] is not None and crowd_state["peak"] >= CROWD_THRESHOLD + 1:
-                        event_id = _merge_event(
-                            event_records,
-                            "Crowd Formation",
-                            crowd_state["start"],
-                            event_id,
-                            duration=max(1.0, crowd_state["last_seen"] - crowd_state["start"]),
-                            people_count=crowd_state["peak"],
-                        )
-                    crowd_state = {"start": None, "last_seen": None, "peak": 0}
-
-            for track in tracked_people:
-                state = track_state.setdefault(track.track_id, {
-                    "running_start": None,
-                    "running_start_center": None,
-                    "previous_center": None,
-                    "previous_timestamp": None,
-                    "seen_frames": 0,
-                    "first_seen": timestamp,
-                    "last_seen": timestamp,
-                    "running_emitted": None,
-                })
-                state["seen_frames"] += 1
-                state["last_seen"] = timestamp
-                if state["previous_center"] is not None and state["previous_timestamp"] is not None:
-                    elapsed = max(1e-6, timestamp - state["previous_timestamp"])
-                    current_center = track.centroid
-                    pixel_distance = math.dist(state["previous_center"], current_center)
-                    speed = pixel_distance / elapsed
+                    person_id_str = involved_ids[0]
                     
-                    # Start tracking immediately on high speed
-                    if speed > RUNNING_SPEED_THRESHOLD and state.get("running_emitted") is None and state["seen_frames"] >= MIN_TRACK_FRAMES:
-                        if state["running_start"] is None:
-                            state["running_start"] = timestamp
-                            state["running_start_center"] = state["previous_center"]
-                    elif state["running_start"] is not None and speed <= RUNNING_SPEED_THRESHOLD:
-                        duration = timestamp - state["running_start"]
-                        displacement = 0.0
-                        if state["running_start_center"] is not None:
-                            displacement = math.dist(state["running_start_center"], current_center)
-                        
-                        # Only emit if speed was sustained and displacement exceeds 15px
-                        if duration >= 0.5 and displacement >= 15.0:
+            evt_obj = SurveillanceEvent(
+                event_id=event_id,
+                event=evt_name,
+                start_time=_timestamp(start_sec).split(".")[0],
+                end_time=_timestamp(end_sec).split(".")[0],
+                description=evt_desc,
+                clip_path=f"/analysis-clips/{clip_path.name}",
+                person_id=person_id_str,
+                duration=int(round(max(0.5, end_sec - start_sec))),
+                people_count=len(involved_ids) if involved_ids else 0
+            )
+            
+            event_records.append(evt_obj)
+            store_analysis_event(video_id, evt_obj.to_dict())
+            
+            for pid in involved_ids:
+                seen_people.setdefault(pid, {
+                    "person_id": pid,
+                    "label": f"Person {pid}",
+                    "start_time": _timestamp(start_sec).split(".")[0],
+                    "end_time": _timestamp(end_sec).split(".")[0],
+                })
+                
+            event_id += 1
+            
+    # 2. Fallback to Full YOLO Tracking if VLM failed or returned no events
+    else:
+        progress("No events detected by Llama Vision (or model is offline). Falling back to YOLO tracking loop...")
+        capture = cv2.VideoCapture(str(video_path))
+        if not capture.isOpened():
+            raise RuntimeError("Unable to open video for analysis")
+            
+        track_state: Dict[int, Dict] = {}
+        track_id_map: Dict[int, int] = {}
+        overlap_state: Dict[Tuple[int, int], Dict] = {}
+        overlap_records: List[Dict] = []
+        raw_event_records: List[SurveillanceEvent] = []
+        frame_index = 0
+        crowd_state = {"start": None, "last_seen": None, "peak": 0}
+        tracker = CustomTracker(iou_threshold=0.15, max_lost_frames=15, max_distance=350.0)
+        
+        # Temp full annotated video writer
+        annotated_video_path = ANALYSIS_CLIP_DIR / f"annotated_{video_id}.mp4"
+        fourcc = cv2.VideoWriter_fourcc(*'mp4v')
+        video_writer = cv2.VideoWriter(str(annotated_video_path), fourcc, fps, (width, height))
+        
+        active_tracks = []
+        
+        progress("Beginning full YOLO tracking loop...")
+        while True:
+            ok, frame = capture.read()
+            if not ok:
+                break
+                
+            timestamp = frame_index / fps
+            is_step = (frame_index % ANALYSIS_FRAME_STEP == 0)
+            
+            if is_step:
+                try:
+                    results = model.predict(frame, verbose=False, device=device, half=use_half, conf=0.25, imgsz=640)
+                except Exception:
+                    results = model.predict(frame, verbose=False, device=device, half=use_half, conf=0.25, imgsz=640)
+                result = results[0]
+                
+                detections = []
+                for box in result.boxes:
+                    cls_id = int(box.cls[0]) if box.cls is not None else -1
+                    if cls_id != 0:
+                        continue
+                    xyxy = box.xyxy[0].tolist()
+                    box_tuple = tuple(map(float, xyxy))
+                    confidence = float(box.conf[0]) if box.conf is not None else 0.0
+                    if confidence < TRACK_CONFIDENCE_THRESHOLD:
+                        continue
+                    detections.append((box_tuple, confidence))
+                    
+                active_tracks = tracker.update(detections)
+                
+                tracked_people = []
+                for track in active_tracks:
+                    track_id = track["id"]
+                    if track_id not in track_id_map:
+                        track_id_map[track_id] = len(track_id_map) + 1
+                    seq_id = track_id_map[track_id]
+                    tracked_people.append(make_tracked_detection(seq_id, track["box"], track["confidence"]))
+                    
+                active_overlaps = set()
+                for i in range(len(tracked_people)):
+                    for j in range(i + 1, len(tracked_people)):
+                        p1 = tracked_people[i]
+                        p2 = tracked_people[j]
+                        overlap = _calculate_overlap_pct(p1.box, p2.box)
+                        if overlap > 0.30:
+                            pair = (min(p1.track_id, p2.track_id), max(p1.track_id, p2.track_id))
+                            active_overlaps.add(pair)
+                            overlap_records.append({
+                                "timestamp": timestamp,
+                                "person_1": p1.track_id,
+                                "person_2": p2.track_id,
+                                "overlap_pct": overlap
+                            })
+                            state = overlap_state.setdefault(pair, {
+                                "start_time": timestamp,
+                                "last_seen": timestamp,
+                                "peak_overlap": overlap,
+                                "emitted": False
+                            })
+                            state["last_seen"] = timestamp
+                            state["peak_overlap"] = max(state["peak_overlap"], overlap)
+                            
+                for pair, state in list(overlap_state.items()):
+                    if pair not in active_overlaps:
+                        duration = state["last_seen"] - state["start_time"]
+                        if duration >= 0.5 and not state["emitted"]:
                             event_id = _merge_event(
-                                event_records,
-                                "Running Activity",
-                                state["running_start"],
+                                raw_event_records,
+                                "Physical Altercation",
+                                state["start_time"],
                                 event_id,
                                 duration=max(0.5, duration),
-                                person_id=track.track_id,
+                                person_id=f"{pair[0]} & Person {pair[1]}",
+                                people_count=2
                             )
-                            state["running_emitted"] = True
-                        state["running_start"] = None
-                        state["running_start_center"] = None
-                state["previous_center"] = track.centroid
-                state["previous_timestamp"] = timestamp
-
-        # Annotate frame with bounding boxes and text labels
-        for track in active_tracks:
-            track_id = track["id"]
-            seq_id = track_id_map.get(track_id, track_id)
-            box = track["box"]
-            color = _get_color(seq_id)
-            
-            x1, y1, x2, y2 = map(int, box)
-            cv2.rectangle(frame, (x1, y1), (x2, y2), color, 2)
-            
-            label = f"Person {seq_id}"
-            (w, h), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.6, 1)
-            text_y = max(y1, 20)
-            cv2.rectangle(frame, (x1, text_y - 20), (x1 + w, text_y), color, -1)
-            cv2.putText(frame, label, (x1, text_y - 5), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 1, cv2.LINE_AA)
-
-        # Write the annotated frame
-        if video_writer is not None:
+                            state["emitted"] = True
+                        if timestamp - state["last_seen"] > 2.0:
+                            overlap_state.pop(pair, None)
+                            
+                person_count = len(tracked_people)
+                if person_count > CROWD_THRESHOLD:
+                    if crowd_state["start"] is None:
+                        crowd_state["start"] = timestamp
+                        crowd_state["peak"] = person_count
+                    crowd_state["last_seen"] = timestamp
+                    crowd_state["peak"] = max(crowd_state["peak"], person_count)
+                elif crowd_state["start"] is not None:
+                    if crowd_state["last_seen"] is not None and timestamp - crowd_state["last_seen"] <= 2.0:
+                        crowd_state["last_seen"] = timestamp
+                    else:
+                        if crowd_state["last_seen"] is not None and crowd_state["peak"] >= CROWD_THRESHOLD + 1:
+                            event_id = _merge_event(
+                                raw_event_records,
+                                "Crowd Formation",
+                                crowd_state["start"],
+                                event_id,
+                                duration=max(1.0, crowd_state["last_seen"] - crowd_state["start"]),
+                                people_count=crowd_state["peak"],
+                            )
+                        crowd_state = {"start": None, "last_seen": None, "peak": 0}
+                        
+                for track in tracked_people:
+                    state = track_state.setdefault(track.track_id, {
+                        "running_start": None,
+                        "running_start_center": None,
+                        "previous_center": None,
+                        "previous_timestamp": None,
+                        "seen_frames": 0,
+                        "first_seen": timestamp,
+                        "last_seen": timestamp,
+                        "running_emitted": None,
+                    })
+                    state["seen_frames"] += 1
+                    state["last_seen"] = timestamp
+                    if state["previous_center"] is not None and state["previous_timestamp"] is not None:
+                        elapsed = max(1e-6, timestamp - state["previous_timestamp"])
+                        current_center = track.centroid
+                        pixel_distance = math.dist(state["previous_center"], current_center)
+                        speed = pixel_distance / elapsed
+                        if speed > RUNNING_SPEED_THRESHOLD and state.get("running_emitted") is None and state["seen_frames"] >= MIN_TRACK_FRAMES:
+                            if state["running_start"] is None:
+                                state["running_start"] = timestamp
+                                state["running_start_center"] = state["previous_center"]
+                        elif state["running_start"] is not None and speed <= RUNNING_SPEED_THRESHOLD:
+                            duration = timestamp - state["running_start"]
+                            displacement = 0.0
+                            if state["running_start_center"] is not None:
+                                displacement = math.dist(state["running_start_center"], current_center)
+                            if duration >= 0.5 and displacement >= 15.0:
+                                event_id = _merge_event(
+                                    raw_event_records,
+                                    "Running Activity",
+                                    state["running_start"],
+                                    event_id,
+                                    duration=max(0.5, duration),
+                                    person_id=track.track_id,
+                                )
+                                state["running_emitted"] = True
+                            state["running_start"] = None
+                            state["running_start_center"] = None
+                    state["previous_center"] = track.centroid
+                    state["previous_timestamp"] = timestamp
+                    
+            for track in active_tracks:
+                track_id = track["id"]
+                seq_id = track_id_map.get(track_id, track_id)
+                box = track["box"]
+                color = _get_color(seq_id)
+                x1, y1, x2, y2 = map(int, box)
+                cv2.rectangle(frame, (x1, y1), (x2, y2), color, 2)
+                label = f"Person {seq_id}"
+                (w, h), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.6, 1)
+                text_y = max(y1, 20)
+                cv2.rectangle(frame, (x1, text_y - 20), (x1 + w, text_y), color, -1)
+                cv2.putText(frame, label, (x1, text_y - 5), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 1, cv2.LINE_AA)
+                
             video_writer.write(frame)
-
-        if (frame_index + 1) % max(1, int(fps)) == 0:
-            progress(f"Processed frame {frame_index + 1}/{total_frames or '?'}")
-            progress(f"Stage: detecting people ({frame_index + 1}/{total_frames or '?'})")
+            if (frame_index + 1) % max(1, int(fps)) == 0:
+                progress(f"Processed frame {frame_index + 1}/{total_frames or '?'}")
+            frame_index += 1
             
-        frame_index += 1
-
-    capture.release()
-    if video_writer is not None:
+        capture.release()
         video_writer.release()
-
-    # Emit active overlaps at video end
-    for pair, state in overlap_state.items():
-        if not state["emitted"]:
-            duration = state["last_seen"] - state["start_time"]
-            if duration >= 0.5:
-                event_id = _merge_event(
-                    event_records,
-                    "Physical Altercation",
-                    state["start_time"],
-                    event_id,
-                    duration=max(0.5, duration),
-                    person_id=f"{pair[0]} & Person {pair[1]}",
-                    people_count=2
-                )
-
-    if crowd_state["start"] is not None and crowd_state["last_seen"] is not None and crowd_state["peak"] >= CROWD_THRESHOLD + 1:
-        event_id = _merge_event(
-            event_records,
-            "Crowd Formation",
-            crowd_state["start"],
-            event_id,
-            duration=max(1.0, crowd_state["last_seen"] - crowd_state["start"]),
-            people_count=crowd_state["peak"],
-        )
-
-    for track_id, state in track_state.items():
-        if state.get("running_start") is not None and state.get("running_emitted") is None:
-            displacement = 0.0
-            if state.get("running_start_center") is not None and state.get("previous_center") is not None:
-                displacement = math.dist(state["running_start_center"], state["previous_center"])
-            duration = (state.get("last_seen") or state["running_start"]) - state["running_start"]
-            
-            if duration >= 0.5 and displacement >= 15.0:
-                event_id = _merge_event(
-                    event_records,
-                    "Running Activity",
-                    state["running_start"],
-                    event_id,
-                    duration=max(0.5, duration),
-                    person_id=track_id,
-                )
-
-
-    # Consolidate and enrich events with clips and descriptions.
-    progress("Stage: building event clips")
-    final_events: List[SurveillanceEvent] = []
-    seen_people: Dict[int, Dict[str, str | float]] = {}
-    
-    gun_keywords = ["gun", "shoot", "firearm", "weapon", "pistol", "bullet", "rifle", "revolver", "muzzle", "recoil", "shot"]
-    fight_keywords = ["brawl", "fight", "struggle", "assault", "physical fight", "punch", "attack", "altercation", "shove", "hitting"]
-    bag_keywords = ["abandoned", "unattended", "left behind", "suspicious bag", "package"]
-
-    for event in event_records:
-        start_seconds = 0.0
-        end_seconds = 0.0
-        try:
+        
+        for pair, state in overlap_state.items():
+            if not state["emitted"]:
+                duration = state["last_seen"] - state["start_time"]
+                if duration >= 0.5:
+                    event_id = _merge_event(
+                        raw_event_records,
+                        "Physical Altercation",
+                        state["start_time"],
+                        event_id,
+                        duration=max(0.5, duration),
+                        person_id=f"{pair[0]} & Person {pair[1]}",
+                        people_count=2
+                    )
+        if crowd_state["start"] is not None and crowd_state["last_seen"] is not None and crowd_state["peak"] >= CROWD_THRESHOLD + 1:
+            event_id = _merge_event(
+                raw_event_records,
+                "Crowd Formation",
+                crowd_state["start"],
+                event_id,
+                duration=max(1.0, crowd_state["last_seen"] - crowd_state["start"]),
+                people_count=crowd_state["peak"],
+            )
+        for track_id, state in track_state.items():
+            if state.get("running_start") is not None and state.get("running_emitted") is None:
+                displacement = 0.0
+                if state.get("running_start_center") is not None and state.get("previous_center") is not None:
+                    displacement = math.dist(state["running_start_center"], state["previous_center"])
+                duration = (state.get("last_seen") or state["running_start"]) - state["running_start"]
+                if duration >= 0.5 and displacement >= 15.0:
+                    event_id = _merge_event(
+                        raw_event_records,
+                        "Running Activity",
+                        state["running_start"],
+                        event_id,
+                        duration=max(0.5, duration),
+                        person_id=track_id,
+                    )
+                    
+        gun_keywords = ["gun", "shoot", "firearm", "weapon", "pistol", "bullet", "rifle", "revolver", "muzzle", "recoil", "shot"]
+        fight_keywords = ["brawl", "fight", "struggle", "assault", "physical fight", "punch", "attack", "altercation", "shove", "hitting"]
+        bag_keywords = ["abandoned", "unattended", "left behind", "suspicious bag", "package"]
+        
+        for event in raw_event_records:
             start_seconds = _parse_timestamp(event.start_time)
             end_seconds = _parse_timestamp(event.end_time)
-        except Exception:
-            start_seconds = 0.0
-            end_seconds = 0.0
-        clip_path = _clip_event(video_path, event.event_id, start_seconds, end_seconds, video_id)
-        progress(f"Stage: sampling frames for {event.event}")
-        frame_paths = _sample_frames(video_path, start_seconds, end_seconds)
-        progress(f"Stage: generating description for {event.event}")
-        vlm_desc = describe_event_frames(frame_paths[:12]) if frame_paths else ""
-        duration = max(0.5, end_seconds - start_seconds)
-        event.duration = int(round(duration))
-        
-        # Check overlap records during this event
-        has_overlap = any(
-            start_seconds <= r["timestamp"] <= end_seconds
-            for r in overlap_records
-        )
-        
-        # Scan VLM visual descriptions for threat and gun/brawl/bag keywords
-        threat_detected = False
-        threat_reason = ""
-        vlm_lower = vlm_desc.lower()
-        
-        # Check gunshots (making sure they are not negated!)
-        for kw in gun_keywords:
-            if kw in vlm_lower and not _is_negated(vlm_lower, kw):
-                threat_detected = True
-                threat_reason = f"Visual evidence of a firearm or shooting ({kw}) was reported."
-                break
-        
-        # Check fights if not already triggered
-        if not threat_detected:
-            for kw in fight_keywords:
+            clip_path = _clip_event(video_path, event.event_id, start_seconds, end_seconds, video_id)
+            frame_paths = _sample_frames(video_path, start_seconds, end_seconds)
+            vlm_desc = describe_event_frames(frame_paths[:12]) if frame_paths else ""
+            duration = max(0.5, end_seconds - start_seconds)
+            event.duration = int(round(duration))
+            has_overlap = any(start_seconds <= r["timestamp"] <= end_seconds for r in overlap_records)
+            threat_detected = False
+            threat_reason = ""
+            vlm_lower = vlm_desc.lower()
+            for kw in gun_keywords:
                 if kw in vlm_lower and not _is_negated(vlm_lower, kw):
                     threat_detected = True
-                    threat_reason = f"Visual evidence of a physical struggle ({kw}) was reported."
+                    threat_reason = f"Visual evidence of a firearm or shooting ({kw}) was reported."
                     break
-                    
-        # Check abandoned bags if not already triggered
-        if not threat_detected:
-            for kw in bag_keywords:
-                if kw in vlm_lower and not _is_negated(vlm_lower, kw):
-                    threat_detected = True
-                    threat_reason = f"Visual evidence of an unattended package or bag ({kw}) was reported."
-                    break
-
-        # Validate Physical Altercation events against VLM description
-        if event.event == "Physical Altercation":
-            has_fight_keywords = False
-            if vlm_desc and "unavailable" not in vlm_desc.lower():
+            if not threat_detected:
                 for kw in fight_keywords:
                     if kw in vlm_lower and not _is_negated(vlm_lower, kw):
-                        has_fight_keywords = True
+                        threat_detected = True
+                        threat_reason = f"Visual evidence of a physical struggle ({kw}) was reported."
                         break
-            
-            # Discard false brawl alarms for sitting/talking/laughing people if VLM is online
-            if vlm_desc and "unavailable" not in vlm_desc.lower() and not has_fight_keywords:
-                progress(f"Discarding false Physical Altercation event {event.event_id} (confirmed talking/laughing by VLM)")
-                continue
-
-        if event.event == "Running Activity":
-            detailed_desc = (
-                f"Subject Person {event.person_id} was observed running. "
-                f"The subject initiated rapid movement at {event.start_time}, sustaining the activity for {duration:.2f} seconds "
-                f"until {event.end_time}. "
-            )
-            if vlm_desc and "unavailable" not in vlm_desc.lower() and "detected" not in vlm_desc.lower():
-                detailed_desc += f"Visual analysis confirms: {vlm_desc.strip()} "
+            if not threat_detected:
+                for kw in bag_keywords:
+                    if kw in vlm_lower and not _is_negated(vlm_lower, kw):
+                        threat_detected = True
+                        threat_reason = f"Visual evidence of an unattended package or bag ({kw}) was reported."
+                        break
+            if event.event == "Physical Altercation":
+                has_fight_keywords = False
+                if vlm_desc and "unavailable" not in vlm_desc.lower():
+                    for kw in fight_keywords:
+                        if kw in vlm_lower and not _is_negated(vlm_lower, kw):
+                            has_fight_keywords = True
+                            break
+                if vlm_desc and "unavailable" not in vlm_desc.lower() and not has_fight_keywords:
+                    continue
+                    
+            if event.event == "Running Activity":
+                detailed_desc = f"Subject Person {event.person_id} was observed running. "
+                if vlm_desc and "unavailable" not in vlm_desc.lower():
+                    detailed_desc += f"Visual analysis confirms: {vlm_desc.strip()} "
+                if threat_detected:
+                    detailed_desc += f"CRITICAL INCIDENT ALERT: {threat_reason} "
+            elif event.event == "Crowd Formation":
+                detailed_desc = f"A significant group assembly of approximately {event.people_count} individuals was detected gathering. "
+                if vlm_desc and "unavailable" not in vlm_desc.lower():
+                    detailed_desc += f"Visual analysis confirms: {vlm_desc.strip()} "
+                if threat_detected:
+                    detailed_desc += f"CRITICAL INCIDENT ALERT: {threat_reason} "
+            elif event.event == "Physical Altercation":
+                involved_str = f"Person {event.person_id}" if " & " in str(event.person_id) else f"Person {event.person_id} and another subject"
+                detailed_desc = f"A physical altercation was detected involving {involved_str}. "
+                if vlm_desc and "unavailable" not in vlm_desc.lower():
+                    detailed_desc += f"Visual analysis confirms: {vlm_desc.strip()} "
+                if threat_detected:
+                    detailed_desc += f"CRITICAL INCIDENT ALERT: {threat_reason} "
             else:
-                detailed_desc += (
-                    "Velocity calculations indicate that the tracking speed exceeded the normal walking baseline, "
-                    "suggesting urgent movement, panic, or evasive behavior. "
-                )
-            if has_overlap:
-                detailed_desc += "Multiple individuals were observed overlapping in close physical proximity, indicating potential crowding, contact, or a struggle. "
-            if threat_detected:
-                detailed_desc += f"CRITICAL INCIDENT ALERT: {threat_reason} "
-        elif event.event == "Crowd Formation":
-            detailed_desc = (
-                f"A significant group assembly of approximately {event.people_count} individuals was detected gathering. "
-                f"The crowd began forming at {event.start_time} and persisted until {event.end_time} "
-                f"(total duration: {duration:.2f} seconds). "
-            )
-            if vlm_desc and "unavailable" not in vlm_desc.lower() and "detected" not in vlm_desc.lower():
-                detailed_desc += f"Visual analysis confirms: {vlm_desc.strip()} "
-            else:
-                detailed_desc += (
-                    "The localized density of pedestrians exceeded the safety baseline crowd threshold, "
-                    "warranting security verification to ensure pathway access and monitor behavior. "
-                )
-            if has_overlap:
-                detailed_desc += "High physical overlap indicates crowded congestion, collisions, or group altercation. "
-            if threat_detected:
-                detailed_desc += f"CRITICAL INCIDENT ALERT: {threat_reason} "
-        elif event.event == "Physical Altercation":
-            involved_str = f"Person {event.person_id}"
-            if isinstance(event.person_id, str) and " & " in event.person_id:
-                involved_str = f"Person {event.person_id}"
-            else:
-                involved_str = f"Person {event.person_id} and another subject"
+                detailed_desc = vlm_desc or f"A notable event ({event.event}) was detected."
                 
-            detailed_desc = (
-                f"A physical altercation was detected involving {involved_str}. "
-                f"Close contact and bounding box overlap began at {event.start_time} and lasted for {duration:.2f} seconds "
-                f"until {event.end_time}. "
-            )
-            if vlm_desc and "unavailable" not in vlm_desc.lower() and "detected" not in vlm_desc.lower():
-                detailed_desc += f"Visual analysis confirms: {vlm_desc.strip()} "
-            else:
-                detailed_desc += (
-                    "The high spatial overlap between individual tracking bounding boxes suggests close physical contact, "
-                    "crowding, or potential struggle/altercation in the scene. "
-                )
-            if threat_detected:
-                detailed_desc += f"CRITICAL INCIDENT ALERT: {threat_reason} "
-        else:
-            if vlm_desc:
-                detailed_desc = vlm_desc
-            else:
-                detailed_desc = f"A notable surveillance event ({event.event}) was detected in the video stream. "
-            if has_overlap:
-                detailed_desc += "Physical overlaps between individuals were noted during the event. "
-            if threat_detected:
-                detailed_desc += f"CRITICAL INCIDENT ALERT: {threat_reason} "
-
-        event.clip_path = f"/analysis-clips/{clip_path.name}"
-        event.description = detailed_desc.strip()
-        final_events.append(event)
-        store_analysis_event(video_id, event.to_dict())
-        if event.person_id is not None:
-            seen_people.setdefault(event.person_id, {
-                "person_id": event.person_id,
-                "label": f"Person {event.person_id}",
-                "start_time": event.start_time,
-                "end_time": event.end_time,
-            })
-            seen_people[event.person_id]["end_time"] = event.end_time
+            event.clip_path = f"/analysis-clips/{clip_path.name}"
+            event.description = detailed_desc.strip()
+            event_records.append(event)
+            store_analysis_event(video_id, event.to_dict())
+            if event.person_id is not None:
+                import re
+                matches = re.findall(r"\d+", str(event.person_id))
+                for num_str in matches:
+                    pid = int(num_str)
+                    seen_people.setdefault(pid, {
+                        "person_id": pid,
+                        "label": f"Person {pid}",
+                        "start_time": event.start_time,
+                        "end_time": event.end_time,
+                    })
+            event_id += 1
+            
+        try:
+            annotated_video_path.unlink(missing_ok=True)
+        except Exception:
+            pass
 
     persons = list(seen_people.values())
-    summary = _build_summary(final_events, persons)
+    summary = _build_summary(event_records, persons)
     result = EventAnalysisResult(
         video_id=video_id,
         filename=filename,
         status="completed",
         progress=["Analysis complete"],
-        events=final_events,
+        events=event_records,
         summary=summary,
     )
     result_dict = result.to_dict()

@@ -45,23 +45,39 @@
       <!-- Main Columns Grid -->
       <main class="dashboard-main">
         
-        <section class="panel-card project-files-panel">
-          <div class="panel-header">
-            <h2>Video</h2>
-            <div class="header-actions">
-              <button class="action-circle-btn plus-btn" aria-label="Add file">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-              </button>
+        <!-- Left Column: Video Files & Tracked People -->
+        <div class="left-column">
+          <!-- Video Files Panel -->
+          <section class="panel-card project-files-panel">
+            <div class="panel-header">
+              <h2>Video</h2>
+              <div class="header-actions">
+                <button class="action-circle-btn plus-btn" aria-label="Add file">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                </button>
+              </div>
             </div>
-          </div>
-          
-          <input type="file" id="realVideoInput" accept="video/*" style="display: none;" />
-          <div class="files-list" id="filesList">
-            <!-- Dynamic Video Files inject here -->
-          </div>
-        </section>
+            
+            <input type="file" id="realVideoInput" accept="video/*" style="display: none;" />
+            <div class="files-list" id="filesList">
+              <!-- Dynamic Video Files inject here -->
+            </div>
+          </section>
 
-        <section class="middle-column-group">
+          <!-- Tracked People Panel -->
+          <section class="panel-card people-panel" id="peoplePanel">
+            <div class="people-panel-header">
+              <h3>Tracked People</h3>
+              <span>Click a name to focus. Rename inline.</span>
+            </div>
+            <div class="people-list" id="peopleList">
+              <div class="event-empty">People detected by the analysis will appear here.</div>
+            </div>
+          </section>
+        </div>
+
+        <!-- Center Column: Video Player & Event Details -->
+        <div class="center-column">
           <div class="tab-time-banner">
             <div class="tabs-wrapper">
               <button class="banner-tab active" id="tabIntegrityCheck">Event Analysis</button>
@@ -122,25 +138,56 @@
             </div>
           </div>
 
-          <div class="panel-card event-panel" id="eventPanel">
-            <div class="panel-header">
-              <h2>Detected Events</h2>
-              <span class="event-summary" id="eventSummary">No analysis run yet.</span>
+          <!-- Active Event Details Card (Permanent Card, content changes with state) -->
+          <div class="panel-card active-event-card">
+            <div class="active-event-header">
+              <span class="active-event-badge">Active Event Telemetry</span>
             </div>
-            <div class="people-panel">
-              <div class="people-panel-header">
-                <h3>People</h3>
-                <span>Click a name to focus the list. Rename inline.</span>
+            
+            <div id="eventModal" class="hidden">
+              <div class="event-details-layout">
+                <div class="form-row">
+                  <label for="modalEventTitle">Incident Title</label>
+                  <input type="text" id="modalEventTitle" class="event-title-input" value="Event" />
+                </div>
+                <div class="meta-badge-grid">
+                  <div class="meta-badge" id="modalEventTime">Time: --:--:--</div>
+                  <div class="meta-badge" id="modalEventDuration">Duration: --</div>
+                </div>
+                <div class="form-row">
+                  <label>Narrative Summary</label>
+                  <p class="event-description-box" id="modalEventDescription">Description</p>
+                </div>
+                <div class="action-row">
+                  <button class="btn-clear-selection" id="closeEventModal">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle; margin-right: 4px;"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>
+                    Return to Full Video
+                  </button>
+                </div>
               </div>
-              <div class="people-list" id="peopleList">
-                <div class="event-empty">People detected by the analysis will appear here.</div>
+            </div>
+
+            <div class="placeholder-box">
+              <div class="event-empty">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-bottom: 8px; opacity: 0.5;"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+                Select an event from the timeline feed to inspect detailed telemetry and play the cropped event clip.
               </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right Column: Surveillance Timeline -->
+        <div class="right-column">
+          <section class="panel-card event-panel" id="eventPanel">
+            <div class="panel-header">
+              <h2>Detected Events Timeline</h2>
+              <span class="event-summary" id="eventSummary">No analysis run yet.</span>
             </div>
             <div class="event-list" id="eventList">
               <div class="event-empty">Click <strong>Analyze Events</strong> to scan the current video.</div>
             </div>
-          </div>
-        </section>
+          </section>
+        </div>
 
       </main>
     </div>
@@ -174,29 +221,7 @@
       <button id="tabAnalyseObjects"></button>
     </div>
 
-    <div class="event-modal hidden" id="eventModal" role="dialog" aria-modal="true">
-      <div class="event-modal-content">
-        <button class="modal-close-btn" id="closeEventModal" aria-label="Close">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-        </button>
-        <div class="event-modal-grid">
-          <div class="event-modal-media">
-            <video id="eventClipPlayer" controls playsinline></video>
-          </div>
-          <div class="event-modal-info">
-            <div class="event-modal-eyebrow">Incident Details</div>
-            <input type="text" id="modalEventTitle" class="modal-event-title-input" value="Event" />
-            <div class="event-modal-meta-row">
-              <div class="event-meta-badge" id="modalEventTime">Time: --:--:--</div>
-              <div class="event-meta-badge duration" id="modalEventDuration">Duration: --</div>
-            </div>
-            <div class="event-modal-desc-wrapper">
-              <p class="event-modal-description" id="modalEventDescription">Description</p>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
+    <!-- Old event modal placeholder removed since it is now inline -->
 
     <!-- Main orchestration script -->
     <script src="script.js"></script>
