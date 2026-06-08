@@ -199,7 +199,8 @@ def analyze_video_events(
 
             person_count = len(tracked_people)
             if person_count > CROWD_THRESHOLD:
-                if not event_records or event_records[-1].event != "Crowd Formation":
+                last_crowd = next((event for event in reversed(event_records) if event.event == "Crowd Formation"), None)
+                if not last_crowd or _parse_timestamp(last_crowd.end_time) < timestamp - 1.0:
                     event_records.append(SurveillanceEvent(
                         event_id=event_id,
                         event="Crowd Formation",
@@ -209,8 +210,8 @@ def analyze_video_events(
                     ))
                     event_id += 1
                 else:
-                    event_records[-1].end_time = _timestamp(timestamp)
-                    event_records[-1].people_count = max(event_records[-1].people_count or 0, person_count)
+                    last_crowd.end_time = _timestamp(timestamp)
+                    last_crowd.people_count = max(last_crowd.people_count or 0, person_count)
 
             for track in tracked_people:
                 state = track_state.setdefault(track.track_id, {
@@ -232,7 +233,7 @@ def analyze_video_events(
                     if speed > RUNNING_SPEED_THRESHOLD and state.get("running_emitted") is None and state["seen_frames"] >= MIN_TRACK_FRAMES:
                         if state["running_start"] is None:
                             state["running_start"] = timestamp
-                    elif state["running_start"] is not None:
+                    elif state["running_start"] is not None and speed <= RUNNING_SPEED_THRESHOLD:
                         event_records.append(SurveillanceEvent(
                             event_id=event_id,
                             event="Running Activity",
