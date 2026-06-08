@@ -1360,7 +1360,8 @@ async function analyzeEventsForCurrentVideo() {
   try {
     const response = await fetch("/analyze-events", {
       method: "POST",
-      body: formData
+      body: formData,
+      credentials: "same-origin"
     });
     const payload = await response.json();
     if (!response.ok) throw new Error(payload.error || "Analysis failed");
@@ -1377,7 +1378,7 @@ async function analyzeEventsForCurrentVideo() {
 async function pollAnalysis(videoId, video) {
   const start = Date.now();
   while (Date.now() - start < 1000 * 60 * 60 * 3) {
-    const response = await fetch(`/analysis/${videoId}`);
+    const response = await fetch(`/analysis/${videoId}`, { credentials: "same-origin" });
     const payload = await response.json();
     if (!response.ok) throw new Error(payload.error || "Unable to fetch analysis");
 

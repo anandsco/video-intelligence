@@ -247,7 +247,7 @@ def analyze_video_events(
         clip_path = _clip_event(video_path, event.event_id, start_seconds, end_seconds)
         frame_paths = _sample_frames(video_path, start_seconds, end_seconds)
         description = describe_event_frames(frame_paths[:16]) if frame_paths else "A surveillance event was detected."
-        event.clip_path = f"http://127.0.0.1:5001/analysis-clips/{clip_path.name}"
+        event.clip_path = f"/analysis-clips/{clip_path.name}"
         event.description = description
         final_events.append(event)
         store_analysis_event(video_id, event.to_dict())
