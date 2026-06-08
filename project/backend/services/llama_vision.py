@@ -16,14 +16,15 @@ PROMPT = (
     "You are a CCTV surveillance analyst.\n\n"
     "Describe what is happening in this sequence.\n\n"
     "Focus on:\n"
-    "- Suspicious behavior\n"
-    "- Intrusions\n"
-    "- Loitering\n"
-    "- Running\n"
-    "- Crowd gathering\n\n"
+    "- Suspicious behavior & Intrusions\n"
+    "- Gunshots, weapon brandishing, or shooters\n"
+    "- Brawls, fights, physical struggles, or physical overlap between individuals\n"
+    "- Abandoned bags, packages, or items left unattended\n"
+    "- Running, loitering, or sudden crowd gathering\n"
+    "- Individuals ducking, seeking cover, or chaotic group dispersal\n\n"
     "Do not invent personal names or identities.\n"
     "Describe only what is directly visible.\n"
-    "Return a concise incident report in one sentence."
+    "Return a concise, detailed incident report in one sentence."
 )
 
 logger = logging.getLogger(__name__)

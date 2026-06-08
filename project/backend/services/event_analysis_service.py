@@ -149,6 +149,25 @@ def _merge_event(event_records: List[SurveillanceEvent], event_name: str, timest
     return event_id + 1
 
 
+def _calculate_overlap_pct(box1: Tuple[float, float, float, float], box2: Tuple[float, float, float, float]) -> float:
+    x_min = max(box1[0], box2[0])
+    y_min = max(box1[1], box2[1])
+    x_max = min(box1[2], box2[2])
+    y_max = min(box1[3], box2[3])
+
+    if x_max <= x_min or y_max <= y_min:
+        return 0.0
+
+    intersection_area = (x_max - x_min) * (y_max - y_min)
+    area1 = (box1[2] - box1[0]) * (box1[3] - box1[1])
+    area2 = (box2[2] - box2[0]) * (box2[3] - box2[1])
+
+    if area1 <= 0.0 or area2 <= 0.0:
+        return 0.0
+
+    return float(max(intersection_area / area1, intersection_area / area2))
+
+
 def analyze_video_events(
     video_id: str,
     filename: str,
@@ -173,6 +192,8 @@ def analyze_video_events(
     duration_sec = total_frames / fps if total_frames else 0.0
 
     track_state: Dict[int, Dict] = {}
+    track_id_map: Dict[int, int] = {}
+    overlap_records: List[Dict] = []
     event_records: List[SurveillanceEvent] = []
     event_id = 1
     frame_index = 0
@@ -236,7 +257,27 @@ def analyze_video_events(
                     continue
                 if track_id < 0:
                     track_id = len(track_state) + 1
-                tracked_people.append(make_tracked_detection(track_id, box_tuple, confidence))
+                
+                # Map tracking ID to a clean sequential person ID (1, 2, 3...)
+                if track_id not in track_id_map:
+                    track_id_map[track_id] = len(track_id_map) + 1
+                seq_id = track_id_map[track_id]
+                
+                tracked_people.append(make_tracked_detection(seq_id, box_tuple, confidence))
+
+            # Calculate bounding box overlaps in this frame to detect struggles or crowd brawls
+            for i in range(len(tracked_people)):
+                for j in range(i + 1, len(tracked_people)):
+                    p1 = tracked_people[i]
+                    p2 = tracked_people[j]
+                    overlap = _calculate_overlap_pct(p1.box, p2.box)
+                    if overlap > 0.30:
+                        overlap_records.append({
+                            "timestamp": timestamp,
+                            "person_1": p1.track_id,
+                            "person_2": p2.track_id,
+                            "overlap_pct": overlap
+                        })
 
             person_count = len(tracked_people)
             if person_count > CROWD_THRESHOLD:
@@ -263,6 +304,8 @@ def analyze_video_events(
             for track in tracked_people:
                 state = track_state.setdefault(track.track_id, {
                     "running_start": None,
+                    "running_start_center": None,
+                    "consecutive_high_speed": 0,
                     "previous_center": None,
                     "previous_timestamp": None,
                     "seen_frames": 0,
@@ -277,21 +320,36 @@ def analyze_video_events(
                     current_center = track.centroid
                     pixel_distance = math.dist(state["previous_center"], current_center)
                     speed = pixel_distance / elapsed
-                    if speed > RUNNING_SPEED_THRESHOLD and state.get("running_emitted") is None and state["seen_frames"] >= MIN_TRACK_FRAMES:
+                    
+                    if speed > RUNNING_SPEED_THRESHOLD:
+                        state["consecutive_high_speed"] += 1
+                    else:
+                        state["consecutive_high_speed"] = 0
+                    
+                    # Require at least 2 consecutive high speed frames to register a run
+                    if state["consecutive_high_speed"] >= 2 and state.get("running_emitted") is None and state["seen_frames"] >= MIN_TRACK_FRAMES:
                         if state["running_start"] is None:
                             state["running_start"] = timestamp
+                            state["running_start_center"] = state["previous_center"]
                     elif state["running_start"] is not None and speed <= RUNNING_SPEED_THRESHOLD:
-                        if timestamp - state["running_start"] >= 0.5:
+                        duration = timestamp - state["running_start"]
+                        displacement = 0.0
+                        if state["running_start_center"] is not None:
+                            displacement = math.dist(state["running_start_center"], current_center)
+                        
+                        # Only emit if speed was sustained and total displacement is > 40px (prevents sitting/talking jitter)
+                        if duration >= 0.5 and displacement >= 40.0:
                             event_id = _merge_event(
                                 event_records,
                                 "Running Activity",
                                 state["running_start"],
                                 event_id,
-                                duration=max(0.5, timestamp - state["running_start"]),
+                                duration=max(0.5, duration),
                                 person_id=track.track_id,
                             )
                             state["running_emitted"] = True
                         state["running_start"] = None
+                        state["running_start_center"] = None
                 state["previous_center"] = track.centroid
                 state["previous_timestamp"] = timestamp
 
@@ -313,14 +371,20 @@ def analyze_video_events(
 
     for track_id, state in track_state.items():
         if state.get("running_start") is not None and state.get("running_emitted") is None:
-            event_id = _merge_event(
-                event_records,
-                "Running Activity",
-                state["running_start"],
-                event_id,
-                duration=max(0.5, (state.get("last_seen") or state["running_start"]) - state["running_start"]),
-                person_id=track_id,
-            )
+            displacement = 0.0
+            if state.get("running_start_center") is not None and state.get("previous_center") is not None:
+                displacement = math.dist(state["running_start_center"], state["previous_center"])
+            duration = (state.get("last_seen") or state["running_start"]) - state["running_start"]
+            
+            if duration >= 0.5 and displacement >= 40.0:
+                event_id = _merge_event(
+                    event_records,
+                    "Running Activity",
+                    state["running_start"],
+                    event_id,
+                    duration=max(0.5, duration),
+                    person_id=track_id,
+                )
 
     # Consolidate and enrich events with clips and descriptions.
     progress("Stage: building event clips")
@@ -343,6 +407,26 @@ def analyze_video_events(
         duration = max(0.5, end_seconds - start_seconds)
         event.duration = int(round(duration))
         
+        # Check overlap records during this event
+        has_overlap = any(
+            start_seconds <= r["timestamp"] <= end_seconds
+            for r in overlap_records
+        )
+        
+        # Scan VLM visual descriptions for threat and gun/brawl/bag keywords
+        threat_detected = False
+        threat_reason = ""
+        vlm_lower = vlm_desc.lower()
+        if any(kw in vlm_lower for kw in ["gun", "shoot", "firearm", "weapon", "pistol", "bullet", "rifle", "revolver", "muzzle", "recoil", "shot"]):
+            threat_detected = True
+            threat_reason = "Visual evidence of a firearm, weapon brandishing, or shooting activity was reported."
+        elif any(kw in vlm_lower for kw in ["brawl", "fight", "struggle", "assault", "physical fight", "punch", "attack"]):
+            threat_detected = True
+            threat_reason = "Visual evidence of a physical fight, struggle, or brawl was reported."
+        elif any(kw in vlm_lower for kw in ["abandoned", "unattended", "left behind", "suspicious bag", "package"]):
+            threat_detected = True
+            threat_reason = "An unattended package or abandoned bag/luggage was observed in the scene."
+        
         if event.event == "Running Activity":
             detailed_desc = (
                 f"Subject Person {event.person_id} was observed running. "
@@ -350,12 +434,16 @@ def analyze_video_events(
                 f"until {event.end_time}. "
             )
             if vlm_desc and "unavailable" not in vlm_desc.lower() and "detected" not in vlm_desc.lower():
-                detailed_desc += f"Visual analysis confirms: {vlm_desc.strip()}"
+                detailed_desc += f"Visual analysis confirms: {vlm_desc.strip()} "
             else:
                 detailed_desc += (
                     "Velocity calculations indicate that the tracking speed exceeded the normal walking baseline, "
-                    "suggesting urgent movement, panic, or evasive behavior."
+                    "suggesting urgent movement, panic, or evasive behavior. "
                 )
+            if has_overlap:
+                detailed_desc += "Multiple individuals were observed overlapping in close physical proximity, indicating potential crowding, contact, or a struggle. "
+            if threat_detected:
+                detailed_desc += f"CRITICAL INCIDENT ALERT: {threat_reason} "
         elif event.event == "Crowd Formation":
             detailed_desc = (
                 f"A significant group assembly of approximately {event.people_count} individuals was detected gathering. "
@@ -363,20 +451,28 @@ def analyze_video_events(
                 f"(total duration: {duration:.2f} seconds). "
             )
             if vlm_desc and "unavailable" not in vlm_desc.lower() and "detected" not in vlm_desc.lower():
-                detailed_desc += f"Visual analysis confirms: {vlm_desc.strip()}"
+                detailed_desc += f"Visual analysis confirms: {vlm_desc.strip()} "
             else:
                 detailed_desc += (
                     "The localized density of pedestrians exceeded the safety baseline crowd threshold, "
-                    "warranting security verification to ensure pathway access and monitor behavior."
+                    "warranting security verification to ensure pathway access and monitor behavior. "
                 )
+            if has_overlap:
+                detailed_desc += "High physical overlap indicates crowded congestion, collisions, or group altercation. "
+            if threat_detected:
+                detailed_desc += f"CRITICAL INCIDENT ALERT: {threat_reason} "
         else:
             if vlm_desc:
                 detailed_desc = vlm_desc
             else:
-                detailed_desc = f"A notable surveillance event ({event.event}) was detected in the video stream."
+                detailed_desc = f"A notable surveillance event ({event.event}) was detected in the video stream. "
+            if has_overlap:
+                detailed_desc += "Physical overlaps between individuals were noted during the event. "
+            if threat_detected:
+                detailed_desc += f"CRITICAL INCIDENT ALERT: {threat_reason} "
 
         event.clip_path = f"/analysis-clips/{clip_path.name}"
-        event.description = detailed_desc
+        event.description = detailed_desc.strip()
         final_events.append(event)
         store_analysis_event(video_id, event.to_dict())
         if event.person_id is not None:
