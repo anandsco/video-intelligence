@@ -75,15 +75,17 @@
               <button class="analyze-events-btn" id="analyzeEventsBtn">Analyze Events</button>
               <div class="analysis-progress" id="analysisProgress" hidden>Analyzing video...</div>
             </div>
+            <div class="progress-shell">
+              <div class="progress-track">
+                <div class="progress-fill" id="analysisProgressFill" style="width: 0%;"></div>
+              </div>
+              <div class="progress-text" id="analysisProgressText">Waiting for analysis</div>
+            </div>
             <div class="video-container">
               <!-- Hidden real video element to drive video frames -->
-              <video id="realVideoElement" style="display: none;" preload="auto" crossorigin="anonymous" playsinline></video>
+              <video id="realVideoElement" class="analysis-video" preload="auto" crossorigin="anonymous" playsinline controls></video>
               
-              <!-- Animated Canvas representing CCTV camera stream / vertical mock video -->
-              <canvas id="mockVideoCanvas" width="480" height="600" class="mock-video-canvas"></canvas>
-              
-              <!-- Scanning effect overlay -->
-              <div class="scanner-line"></div>
+              <canvas id="mockVideoCanvas" width="480" height="600" class="mock-video-canvas hidden"></canvas>
               
               <!-- Detection status indicator -->
               <div class="detection-hud">

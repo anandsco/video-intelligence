@@ -137,6 +137,8 @@ const dom = {
   tabAnalyseObjects: document.getElementById("tabAnalyseObjects"),
   analyzeEventsBtn: document.getElementById("analyzeEventsBtn"),
   analysisProgress: document.getElementById("analysisProgress"),
+  analysisProgressFill: document.getElementById("analysisProgressFill"),
+  analysisProgressText: document.getElementById("analysisProgressText"),
   eventPanel: document.getElementById("eventPanel"),
   eventSummary: document.getElementById("eventSummary"),
   eventList: document.getElementById("eventList"),
@@ -216,6 +218,7 @@ function setupInitialStandbyState() {
   dom.hudStatus.textContent = "STATUS: STANDBY";
   dom.hudStatus.style.color = "var(--text-muted)";
   dom.hudStatus.parentElement.style.borderColor = "var(--panel-border)";
+  updateAnalysisProgressUI(0, "Waiting for analysis");
 }
 
 function setupEventListeners() {
@@ -449,6 +452,7 @@ function loadVideo(videoId) {
     dom.realVideoElement.src = video.fileBlobUrl;
     dom.realVideoElement.load();
     dom.realVideoElement.playbackRate = playbackRate;
+    dom.realVideoElement.controls = true;
   } else {
     dom.realVideoElement.src = "";
   }
@@ -1301,9 +1305,9 @@ function updateTimeUI(video) {
       dom.hudStatus.style.color = "var(--danger-accent)";
       dom.hudStatus.parentElement.style.borderColor = "rgba(255, 51, 75, 0.4)";
     } else {
-      dom.hudStatus.textContent = "STATUS: SECURE";
-      dom.hudStatus.style.color = "#22c55e";
-      dom.hudStatus.parentElement.style.borderColor = "rgba(34, 197, 94, 0.3)";
+  dom.hudStatus.textContent = "STATUS: SECURE";
+  dom.hudStatus.style.color = "#22c55e";
+  dom.hudStatus.parentElement.style.borderColor = "rgba(34, 197, 94, 0.3)";
     }
   }
 }
@@ -1357,6 +1361,7 @@ async function analyzeEventsForCurrentVideo() {
   dom.analyzeEventsBtn.disabled = true;
   dom.analysisProgress.hidden = false;
   dom.analysisProgress.textContent = "Analyzing video...";
+  updateAnalysisProgressUI(0, "Starting analysis");
   dom.eventSummary.textContent = "Working through the video in the background...";
   dom.eventList.innerHTML = `<div class="event-empty event-loading">Scanning the full video. This may take a moment on long footage.</div>`;
 
@@ -1389,10 +1394,13 @@ async function pollAnalysis(videoId, video) {
     if (!response.ok) throw new Error(payload.error || "Unable to fetch analysis");
 
     dom.analysisProgress.textContent = payload.last_message || "Analyzing video...";
+    const progressInfo = computeAnalysisProgress(payload.progress || [], payload.last_message || "");
+    updateAnalysisProgressUI(progressInfo.percent, progressInfo.label);
     if (payload.status === "completed") {
       const events = payload.result?.events || payload.events || [];
       renderAnalysisEvents(events, video);
       dom.analysisProgress.hidden = true;
+      updateAnalysisProgressUI(100, "Analysis complete");
       dom.analyzeEventsBtn.disabled = false;
       return;
     }
@@ -1402,6 +1410,33 @@ async function pollAnalysis(videoId, video) {
     await new Promise((resolve) => setTimeout(resolve, 2500));
   }
   throw new Error("Analysis timed out.");
+}
+
+function computeAnalysisProgress(progressMessages, lastMessage) {
+  const stages = [
+    { match: "Loading event analysis model", percent: 5, label: "Loading detection model" },
+    { match: "Beginning frame processing", percent: 10, label: "Processing video frames" },
+    { match: "Processed frame", percent: 40, label: "Running person detection and tracking" },
+    { match: "clip", percent: 70, label: "Building event clips" },
+    { match: "description", percent: 85, label: "Generating event descriptions" },
+    { match: "Analysis complete", percent: 100, label: "Analysis complete" }
+  ];
+  const source = [...progressMessages.slice(-5), lastMessage].join(" ");
+  for (const stage of stages) {
+    if (source.includes(stage.match)) {
+      return { percent: stage.percent, label: stage.label };
+    }
+  }
+  return { percent: progressMessages.length ? 20 : 0, label: lastMessage || "Waiting for analysis" };
+}
+
+function updateAnalysisProgressUI(percent, label) {
+  if (dom.analysisProgressFill) {
+    dom.analysisProgressFill.style.width = `${Math.max(0, Math.min(100, percent))}%`;
+  }
+  if (dom.analysisProgressText) {
+    dom.analysisProgressText.textContent = label;
+  }
 }
 
 function renderAnalysisEvents(events, video) {

@@ -39,12 +39,25 @@ DEFAULT_ROI = [(0.15, 0.2), (0.85, 0.2), (0.85, 0.85), (0.15, 0.85)]
 
 
 def _timestamp(seconds: float) -> str:
-    seconds = max(0, int(seconds))
-    return f"{seconds // 3600:02d}:{(seconds % 3600) // 60:02d}:{seconds % 60:02d}"
+    seconds = max(0.0, float(seconds))
+    whole_seconds = int(seconds)
+    milliseconds = int(round((seconds - whole_seconds) * 1000))
+    if milliseconds >= 1000:
+        whole_seconds += 1
+        milliseconds = 0
+    hours = whole_seconds // 3600
+    minutes = (whole_seconds % 3600) // 60
+    remaining_seconds = whole_seconds % 60
+    return f"{hours:02d}:{minutes:02d}:{remaining_seconds:02d}.{milliseconds:03d}"
 
 
 def _parse_timestamp(value: str) -> float:
-    hours, minutes, seconds = [int(piece) for piece in value.split(":")]
+    parts = value.split(":")
+    if len(parts) != 3:
+        return 0.0
+    hours = int(parts[0])
+    minutes = int(parts[1])
+    seconds = float(parts[2])
     return float(hours * 3600 + minutes * 60 + seconds)
 
 
@@ -130,8 +143,10 @@ def analyze_video_events(
     event_records: List[SurveillanceEvent] = []
     event_id = 1
     frame_index = 0
+    tracker_created = False
 
     progress("Beginning frame processing")
+    progress("Stage: detecting people")
     while True:
         batch_frames: List[np.ndarray] = []
         batch_indices: List[int] = []
@@ -150,31 +165,30 @@ def analyze_video_events(
                 break
             continue
 
-        try:
-            results = model.track(
-                batch_frames,
-                verbose=False,
-                persist=True,
-                tracker=tracker_cfg,
-                device=device,
-                half=use_half,
-                conf=0.25,
-                imgsz=640,
-                batch=min(ANALYSIS_BATCH_SIZE, len(batch_frames)),
-            )
-        except Exception:
-            results = model.track(
-                batch_frames,
-                verbose=False,
-                persist=True,
-                tracker=tracker_cfg,
-                device=device,
-                half=use_half,
-                conf=0.25,
-                imgsz=640,
-                batch=min(ANALYSIS_BATCH_SIZE, len(batch_frames)),
-            )
-        for frame, frame_no, result in zip(batch_frames, batch_indices, results):
+        for frame, frame_no in zip(batch_frames, batch_indices):
+            try:
+                results = model.track(
+                    frame,
+                    verbose=False,
+                    persist=True,
+                    tracker=tracker_cfg,
+                    device=device,
+                    half=use_half,
+                    conf=0.25,
+                    imgsz=640,
+                )
+            except Exception:
+                results = model.track(
+                    frame,
+                    verbose=False,
+                    persist=True,
+                    tracker=tracker_cfg,
+                    device=device,
+                    half=use_half,
+                    conf=0.25,
+                    imgsz=640,
+                )
+            result = results[0]
             timestamp = frame_no / fps
             tracked_people = []
             for box in result.boxes:
@@ -260,10 +274,12 @@ def analyze_video_events(
 
             if frame_no % max(1, int(fps * 5)) == 0:
                 progress(f"Processed frame {frame_no + 1}/{total_frames or '?'}")
+                progress(f"Stage: detecting people ({frame_no + 1}/{total_frames or '?'})")
 
     capture.release()
 
     # Consolidate and enrich events with clips and descriptions.
+    progress("Stage: building event clips")
     final_events: List[SurveillanceEvent] = []
     for event in event_records:
         start_seconds = 0.0
@@ -275,7 +291,9 @@ def analyze_video_events(
             start_seconds = 0.0
             end_seconds = 0.0
         clip_path = _clip_event(video_path, event.event_id, start_seconds, end_seconds)
+        progress(f"Stage: sampling frames for {event.event}")
         frame_paths = _sample_frames(video_path, start_seconds, end_seconds)
+        progress(f"Stage: generating description for {event.event}")
         description = describe_event_frames(frame_paths[:16]) if frame_paths else "A surveillance event was detected."
         event.clip_path = f"/analysis-clips/{clip_path.name}"
         event.description = description
@@ -292,4 +310,5 @@ def analyze_video_events(
         summary=summary,
     )
     update_analysis_job(video_id, "completed", summary=summary, result=result.to_dict())
+    progress("Analysis complete")
     return result.to_dict()
