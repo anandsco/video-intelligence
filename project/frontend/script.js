@@ -114,6 +114,7 @@ const dom = {
   snapshotBtn: document.getElementById("snapshotBtn"),
   fullscreenBtn: document.getElementById("fullscreenBtn"),
   hudStatus: document.getElementById("hudStatus"),
+  playerControls: document.querySelector(".player-controls"),
   
   // Right Column List Components
   rightPanelTitle: document.querySelector(".missing-chunks-panel h2"),
@@ -230,6 +231,8 @@ function setupInitialStandbyState() {
 function setupEventListeners() {
   // Play/Pause Action
   dom.playPauseBtn.addEventListener("click", togglePlay);
+  dom.realVideoElement.addEventListener("click", togglePlay);
+  dom.realVideoElement.style.cursor = "pointer";
   
   // Scrubber Dragging
   dom.scrubber.addEventListener("input", (e) => {
@@ -324,6 +327,9 @@ function setupEventListeners() {
         const maxVideo = document.getElementById("maxModalVideo");
         maxVideo.src = activeModalEvent.clip_path || "";
         maxVideo.load();
+        
+        // Populate combined metrics and graphs in the popup
+        populatePopupAnalysisSummary();
         
         maximizeModal.classList.remove("hidden");
       }
@@ -1322,10 +1328,12 @@ function updatePlayStateUI() {
     dom.playIcon.classList.add("hidden");
     dom.pauseIcon.classList.remove("hidden");
     dom.playbackStatusText.textContent = `Playing at ${playbackRate}x`;
+    if (dom.playerControls) dom.playerControls.classList.remove("visible");
   } else {
     dom.playIcon.classList.remove("hidden");
     dom.pauseIcon.classList.add("hidden");
     dom.playbackStatusText.textContent = "Paused";
+    if (dom.playerControls) dom.playerControls.classList.add("visible");
   }
 }
 
@@ -1582,20 +1590,63 @@ function renderAnalysisEvents(events, video) {
     `;
 
     item.innerHTML = `
-      <div class="event-topline">
-        <div class="${pillClass}">${title}</div>
-        <div class="event-time">${time}</div>
+      <div class="event-header-row" style="cursor: pointer; display: flex; justify-content: space-between; align-items: center; width: 100%;">
+        <div class="event-topline" style="margin: 0; display: flex; align-items: center; gap: 8px;">
+          <div class="${pillClass}">${title}</div>
+          <div class="event-time">${time}</div>
+        </div>
+        <div class="event-chevron" style="transition: transform 0.25s ease; color: var(--text-muted); display: flex; align-items: center; justify-content: center;">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+        </div>
       </div>
-      <div class="event-title">${nameLabel}</div>
-      ${subjectsHtml}
-      <div class="event-description">${description}</div>
-      <div class="event-meta-row">
-        <span>Involved: ${nameLabel}</span>
-        <span>Duration: ${duration}</span>
-        ${event.confidence ? `<span>Confidence ${(event.confidence * 100).toFixed(0)}%</span>` : ""}
+      <div class="event-details-collapsible collapsed" style="max-height: 0; overflow: hidden; transition: max-height 0.25s ease-out;">
+        <div style="padding-top: 10px; display: flex; flex-direction: column; gap: 8px;">
+          <div class="event-title" style="margin: 0; font-size: 13px; font-weight: 600; color: var(--text-main);">${nameLabel}</div>
+          ${subjectsHtml}
+          <div class="event-description" style="font-size: 11px; opacity: 0.85; margin: 0; line-height: 1.5; color: var(--text-main);">${description}</div>
+          <div class="event-meta-row" style="margin: 0; border: none; padding: 0; display: flex; flex-wrap: wrap; gap: 10px;">
+            <span>Involved: ${nameLabel}</span>
+            <span>Duration: ${duration}</span>
+            ${event.confidence ? `<span>Confidence ${(event.confidence * 100).toFixed(0)}%</span>` : ""}
+          </div>
+        </div>
       </div>
     `;
-    item.addEventListener("click", () => openEventModal(event));
+
+    const header = item.querySelector(".event-header-row");
+    const collapsible = item.querySelector(".event-details-collapsible");
+    const chevron = item.querySelector(".event-chevron");
+    
+    header.addEventListener("click", (e) => {
+      const isCollapsed = collapsible.classList.contains("collapsed");
+      
+      // Close all other event items first to prevent visual clutter
+      document.querySelectorAll(".event-item").forEach(otherItem => {
+        if (otherItem !== item) {
+          const otherCollapsible = otherItem.querySelector(".event-details-collapsible");
+          const otherChevron = otherItem.querySelector(".event-chevron");
+          if (otherCollapsible && !otherCollapsible.classList.contains("collapsed")) {
+            otherCollapsible.classList.add("collapsed");
+            otherCollapsible.style.maxHeight = "0";
+            if (otherChevron) otherChevron.style.transform = "rotate(0deg)";
+          }
+        }
+      });
+
+      if (isCollapsed) {
+        collapsible.classList.remove("collapsed");
+        collapsible.style.maxHeight = collapsible.scrollHeight + "px";
+        if (chevron) chevron.style.transform = "rotate(180deg)";
+        openEventModal(event);
+      } else {
+        collapsible.classList.add("collapsed");
+        collapsible.style.maxHeight = "0";
+        if (chevron) chevron.style.transform = "rotate(0deg)";
+        closeEventModal();
+      }
+      e.stopPropagation();
+    });
+
     dom.eventList.appendChild(item);
   });
 
@@ -1642,6 +1693,10 @@ function renderAnalysisSummary(events, people) {
 
   const { subjectBarsHtml, svgTimeline } = renderSvgCharts(currentAnalysisEvents, people, durationSec);
 
+  const fullNarrative = buildNarrativeParagraph(currentAnalysisEvents, people);
+  const firstSentenceEnd = fullNarrative.indexOf(". ");
+  const conciseNarrative = firstSentenceEnd !== -1 ? fullNarrative.substring(0, firstSentenceEnd + 1) : fullNarrative;
+
   const card = document.createElement("div");
   card.className = "analysis-summary-card";
   card.id = "analysisSummaryCard";
@@ -1654,8 +1709,9 @@ function renderAnalysisSummary(events, people) {
       <div class="summary-pill">${eventTypes.join(" • ") || "No events"}</div>
     </div>
     
-    <div class="summary-narrative-box">
-      <p class="narrative-text">${buildNarrativeParagraph(currentAnalysisEvents, people)}</p>
+    <div class="summary-narrative-box" id="narrativeBoxContainer" style="cursor: pointer;">
+      <p class="narrative-text" id="summaryNarrativeText">${conciseNarrative}</p>
+      <button class="toggle-narrative-btn" id="toggleSummaryNarrative" style="background: none; border: none; color: var(--primary-accent); font-weight: 700; font-size: 11px; padding: 4px 0 0 0; cursor: pointer; display: block;">Read Full Summary</button>
     </div>
 
     <div class="summary-metrics-row">
@@ -1706,6 +1762,104 @@ function renderAnalysisSummary(events, people) {
   `;
 
   dom.eventPanel.appendChild(card);
+
+  // Hook up concise/expand toggle
+  const narrativeBox = card.querySelector("#narrativeBoxContainer");
+  const narrativeText = card.querySelector("#summaryNarrativeText");
+  const toggleBtn = card.querySelector("#toggleSummaryNarrative");
+  
+  if (narrativeBox && narrativeText && toggleBtn && fullNarrative !== conciseNarrative) {
+    let expanded = false;
+    narrativeBox.addEventListener("click", (e) => {
+      expanded = !expanded;
+      if (expanded) {
+        narrativeText.textContent = fullNarrative;
+        toggleBtn.textContent = "Show Less";
+      } else {
+        narrativeText.textContent = conciseNarrative;
+        toggleBtn.textContent = "Read Full Summary";
+      }
+    });
+  } else if (fullNarrative === conciseNarrative && toggleBtn) {
+    toggleBtn.remove();
+  }
+}
+
+function populatePopupAnalysisSummary() {
+  const popupMetricsRow = document.getElementById("popupMetricsRow");
+  const popupTimelineChart = document.getElementById("popupTimelineChart");
+  const popupActivityChart = document.getElementById("popupActivityChart");
+  if (!popupMetricsRow || !popupTimelineChart || !popupActivityChart) return;
+
+  const video = VIDEOS_DATABASE[activeVideoId];
+  if (!video) return;
+
+  const durationSec = video.durationSec || 60;
+  
+  // Extract tracked people list
+  const rawPeople = video.analysisResult?.persons || [];
+  const extractedPeopleMap = new Map();
+  const addIndividualPeople = (idVal, startTime, endTime) => {
+    if (!idVal) return;
+    const strVal = String(idVal);
+    const matches = strVal.match(/\d+/g) || [];
+    matches.forEach(numStr => {
+      const id = parseInt(numStr, 10);
+      if (!extractedPeopleMap.has(id)) {
+        extractedPeopleMap.set(id, {
+          person_id: id,
+          label: `Person ${id}`,
+          start_time: startTime || "--:--:--",
+          end_time: endTime || "--:--:--",
+        });
+      } else {
+        const existing = extractedPeopleMap.get(id);
+        if (endTime && endTime !== "--:--:--") {
+          existing.end_time = endTime;
+        }
+      }
+    });
+  };
+  rawPeople.forEach((p) => addIndividualPeople(p.person_id, p.start_time, p.end_time));
+  currentAnalysisEvents.forEach((event) => addIndividualPeople(event.person_id, event.start_time, event.end_time));
+  const people = Array.from(extractedPeopleMap.values());
+  people.sort((a, b) => a.person_id - b.person_id);
+
+  // Compute threat level
+  let threatScore = "LOW";
+  let threatColor = "#22c55e"; // green
+  if (currentAnalysisEvents.some(e => e.event === "Physical Altercation")) {
+    threatScore = "CRITICAL";
+    threatColor = "var(--danger-accent)";
+  } else if (currentAnalysisEvents.some(e => e.event === "Running Activity")) {
+    threatScore = "HIGH";
+    threatColor = "var(--danger-hover)";
+  } else if (currentAnalysisEvents.some(e => e.event === "Crowd Formation")) {
+    threatScore = "MEDIUM";
+    threatColor = "#eab308"; // yellow
+  }
+
+  // Render metrics row
+  const totalEvents = currentAnalysisEvents.length;
+  popupMetricsRow.innerHTML = `
+    <div class="summary-gauge-widget threat-${threatScore.toLowerCase()}">
+      <span class="widget-label">Threat Level</span>
+      <span class="widget-value" style="color: ${threatColor}; font-weight: 800;">${threatScore}</span>
+    </div>
+    <div class="summary-gauge-widget">
+      <span class="widget-label">Incident Density</span>
+      <span class="widget-value">${((totalEvents / Math.max(1, durationSec)) * 60).toFixed(1)} /min</span>
+    </div>
+    <div class="summary-gauge-widget">
+      <span class="widget-label">Total Subjects</span>
+      <span class="widget-value">${people.length} Tracked</span>
+    </div>
+  `;
+
+  // Render charts
+  const { subjectBarsHtml, svgTimeline } = renderSvgCharts(currentAnalysisEvents, people, durationSec);
+  popupTimelineChart.innerHTML = svgTimeline;
+  popupActivityChart.innerHTML = subjectBarsHtml;
 }
 
 function buildNarrativeParagraph(events, people) {

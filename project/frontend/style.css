@@ -3,38 +3,38 @@
    ========================================== */
 :root {
   /* Premium Deep Dark Space Theme (Default) */
-  --bg-color: #0b0e1a;
-  --panel-bg: #131626;
-  --panel-border: #1e2238;
-  --panel-shadow: 0 12px 36px rgba(0, 0, 0, 0.4);
+  --bg-color: #080914;
+  --panel-bg: rgba(20, 24, 46, 0.7);
+  --panel-border: rgba(124, 58, 237, 0.15);
+  --panel-shadow: 0 16px 48px rgba(0, 0, 0, 0.5);
   
-  --text-main: #f1f3f9;
-  --text-muted: #8a92b2;
+  --text-main: #f8fafc;
+  --text-muted: #94a3b8;
   --text-inverse: #090a11;
   
   /* Primary Theme Accent - Velvet Violet & Glowing Indigo */
-  --primary-accent: #6366f1;
-  --primary-glow: rgba(99, 102, 241, 0.4);
-  --primary-hover: #4f46e5;
-  --primary-bg-tint: rgba(99, 102, 241, 0.15);
+  --primary-accent: #7c3aed; /* neon violet */
+  --primary-glow: rgba(124, 58, 237, 0.45);
+  --primary-hover: #6d28d9;
+  --primary-bg-tint: rgba(124, 58, 237, 0.15);
   
-  /* Warning & Alerts Accent (Always RED highlights as requested) */
-  --danger-accent: #ff334b;
-  --danger-glow: rgba(255, 51, 75, 0.5);
-  --danger-hover: #e0243b;
-  --danger-bg-tint: rgba(255, 51, 75, 0.12);
-  --danger-border: rgba(255, 51, 75, 0.35);
+  /* Warning & Alerts Accent */
+  --danger-accent: #f43f5e; /* soft vibrant rose */
+  --danger-glow: rgba(244, 63, 94, 0.5);
+  --danger-hover: #e11d48;
+  --danger-bg-tint: rgba(244, 63, 94, 0.12);
+  --danger-border: rgba(244, 63, 94, 0.35);
   
   /* Blue Accent for Brightness Timelines */
-  --info-accent: #00b0ff;
-  --info-glow: rgba(0, 176, 255, 0.4);
-  --info-bg-tint: rgba(0, 176, 255, 0.15);
+  --info-accent: #0ea5e9;
+  --info-glow: rgba(14, 165, 233, 0.4);
+  --info-bg-tint: rgba(14, 165, 233, 0.15);
   
   --font-display: 'Outfit', 'Plus Jakarta Sans', sans-serif;
   --font-sans: 'Plus Jakarta Sans', 'Segoe UI', system-ui, sans-serif;
 
   /* Theme-adaptive solid colors and transparency */
-  --bg-subtle: rgba(255, 255, 255, 0.03);
+  --bg-subtle: rgba(255, 255, 255, 0.04);
   --bg-track: rgba(255, 255, 255, 0.08);
   --chart-bg: rgba(255, 255, 255, 0.02);
   --glass-bg: rgba(255, 255, 255, 0.05);
@@ -42,26 +42,25 @@
 
 /* Premium Light Theme Override */
 .light-theme {
-  --bg-color: #f3f5fa;
-  --panel-bg: #ffffff;
-  --panel-border: #dae0f0;
-  --panel-shadow: 0 10px 30px rgba(27, 36, 68, 0.08);
+  --bg-color: #f1f5f9;
+  --panel-bg: rgba(255, 255, 255, 0.75);
+  --panel-border: rgba(124, 58, 237, 0.12);
+  --panel-shadow: 0 12px 32px rgba(31, 38, 70, 0.06);
   
-  --text-main: #1f2335;
-  --text-muted: #6a7396;
+  --text-main: #0f172a;
+  --text-muted: #64748b;
   --text-inverse: #ffffff;
   
-  --primary-accent: #4f46e5;
-  --primary-glow: rgba(79, 70, 229, 0.25);
-  --primary-hover: #3730a3;
-  --primary-bg-tint: rgba(79, 70, 229, 0.08);
+  --primary-accent: #6d28d9;
+  --primary-glow: rgba(109, 40, 217, 0.25);
+  --primary-hover: #5b21b6;
+  --primary-bg-tint: rgba(109, 40, 217, 0.08);
   
-  /* Danger alerts STILL highlighted in RED */
-  --danger-accent: #dc2626;
-  --danger-glow: rgba(220, 38, 38, 0.35);
-  --danger-hover: #b91c1c;
-  --danger-bg-tint: rgba(220, 38, 38, 0.08);
-  --danger-border: rgba(220, 38, 38, 0.25);
+  --danger-accent: #e11d48;
+  --danger-glow: rgba(225, 29, 72, 0.35);
+  --danger-hover: #be123c;
+  --danger-bg-tint: rgba(225, 29, 72, 0.08);
+  --danger-border: rgba(225, 29, 72, 0.25);
   
   --info-accent: #0284c7;
   --info-glow: rgba(2, 132, 199, 0.25);
@@ -281,6 +280,8 @@ body {
    ========================================== */
 .panel-card {
   background: var(--panel-bg);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   border: 1px solid var(--panel-border);
   border-radius: 14px;
   padding: 20px;
@@ -820,18 +821,26 @@ input[type="checkbox"]:checked + .checkbox-custom::after {
 
 .person-name-input {
   width: 100%;
-  border: 1px solid var(--panel-border);
+  border: 1px solid transparent;
   background: transparent;
   color: var(--text-main);
-  border-radius: 10px;
-  padding: 8px 10px;
+  border-radius: 6px;
+  padding: 4px 6px;
   font: inherit;
-  font-weight: 600;
+  font-weight: 700;
+  font-size: 13px;
+  transition: all 0.15s ease;
+}
+
+.person-name-input:hover {
+  border-color: var(--panel-border);
+  background: rgba(255, 255, 255, 0.03);
 }
 
 .person-name-input:focus {
   outline: none;
   border-color: var(--primary-accent);
+  background: rgba(255, 255, 255, 0.05);
 }
 
 .person-times {
@@ -1438,6 +1447,32 @@ input[type="checkbox"]:checked + .checkbox-custom::after {
 }
 
 /* Scrubber / timeline control */
+/* Player Controls Overlay styling */
+.player-controls {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  background: linear-gradient(transparent, rgba(10, 12, 22, 0.95) 75%);
+  padding: 16px;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  opacity: 0;
+  transform: translateY(15px);
+  pointer-events: none;
+}
+
+.video-container:hover .player-controls,
+.video-container:focus-within .player-controls,
+.player-controls.visible {
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+
 .scrub-container {
   position: relative;
   width: 100%;

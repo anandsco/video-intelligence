@@ -107,32 +107,32 @@
               <div class="detection-hud">
                 <div class="hud-item" id="hudStatus">Ready</div>
               </div>
-            </div>
 
-            <!-- Custom Controls -->
-            <div class="player-controls">
-              <div class="scrub-container">
-                <input type="range" id="videoScrubber" min="0" max="100" value="0" class="video-range-scrubber" />
-                <div class="scrub-progress-bar" id="scrubProgressBar" style="width: 0%;"></div>
-              </div>
-              
-              <div class="controls-row">
-                <div class="controls-left">
-                  <button class="play-pause-btn" id="playPauseBtn" aria-label="Play">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" id="playIcon"><path d="M8 5v14l11-7z"/></svg>
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" id="pauseIcon" class="hidden"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
-                  </button>
-                  <span class="playback-status-text" id="playbackStatusText">Idle</span>
+              <!-- Custom Controls Overlay -->
+              <div class="player-controls">
+                <div class="scrub-container">
+                  <input type="range" id="videoScrubber" min="0" max="100" value="0" class="video-range-scrubber" />
+                  <div class="scrub-progress-bar" id="scrubProgressBar" style="width: 0%;"></div>
                 </div>
                 
-                <div class="controls-center">
-                  <span class="time-counter" id="timeCounter">0:00 / 0:00</span>
-                </div>
-                
-                <div class="controls-right">
-                  <button class="control-icon-btn" id="fullscreenBtn" aria-label="Toggle Fullscreen">
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
-                  </button>
+                <div class="controls-row">
+                  <div class="controls-left">
+                    <button class="play-pause-btn" id="playPauseBtn" aria-label="Play">
+                      <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" id="playIcon"><path d="M8 5v14l11-7z"/></svg>
+                      <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" id="pauseIcon" class="hidden"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
+                    </button>
+                    <span class="playback-status-text" id="playbackStatusText">Idle</span>
+                  </div>
+                  
+                  <div class="controls-center">
+                    <span class="time-counter" id="timeCounter">0:00 / 0:00</span>
+                  </div>
+                  
+                  <div class="controls-right">
+                    <button class="control-icon-btn" id="fullscreenBtn" aria-label="Toggle Fullscreen">
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
@@ -246,8 +246,28 @@
               <span class="popup-badge duration" id="maxModalDuration">Duration: --</span>
             </div>
             <div class="popup-narrative-section">
-              <h4>Narrative Summary</h4>
-              <p id="maxModalDescription" class="event-description-box" style="border-left: 3px solid var(--primary-accent); background: var(--bg-subtle);">Description</p>
+              <h4>Event Narrative</h4>
+              <p id="maxModalDescription" class="event-description-box" style="border-left: 3px solid var(--primary-accent); background: var(--bg-subtle); padding: 12px; border-radius: 4px; font-size: 13px;"></p>
+            </div>
+            
+            <!-- Overall Video analysis summary in popup -->
+            <div class="popup-analysis-summary">
+              <h4 style="margin-top: 20px; font-size: 13px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--primary-accent); border-bottom: 1px solid var(--panel-border); padding-bottom: 8px;">Combined Video Analysis Report</h4>
+              
+              <div class="summary-metrics-row" id="popupMetricsRow" style="margin-top: 12px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px;">
+                <!-- Gauges will be rendered dynamically -->
+              </div>
+              
+              <div class="popup-charts-grid" style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px;">
+                <div class="chart-col">
+                  <span class="chart-title" style="font-size: 10px; font-weight: 700; text-transform: uppercase; color: var(--text-muted); display: block; margin-bottom: 8px;">Activity Timeline Trend</span>
+                  <div class="chart-container" id="popupTimelineChart" style="background: var(--chart-bg); padding: 12px; border-radius: 8px; border: 1px solid var(--panel-border);"></div>
+                </div>
+                <div class="chart-col">
+                  <span class="chart-title" style="font-size: 10px; font-weight: 700; text-transform: uppercase; color: var(--text-muted); display: block; margin-bottom: 8px;">Subject Activity Share</span>
+                  <div class="chart-container flex-col" id="popupActivityChart" style="background: var(--chart-bg); padding: 12px; border-radius: 8px; border: 1px solid var(--panel-border); display: flex; flex-direction: column; gap: 8px;"></div>
+                </div>
+              </div>
             </div>
           </div>
         </div>
