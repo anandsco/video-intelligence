@@ -1039,9 +1039,9 @@ input[type="checkbox"]:checked + .checkbox-custom::after {
 
 /* Charts layout */
 .summary-charts-row {
-  display: grid;
-  grid-template-columns: 1.2fr 1fr;
-  gap: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
   margin-top: 20px;
   padding-top: 16px;
   border-top: 1px solid var(--panel-border);

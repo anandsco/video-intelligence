@@ -35,11 +35,14 @@ def _analysis_worker(video_id: str, filename: str, video_path: Path, jobs: dict)
 
 @analysis_bp.post("/analyze-events")
 def analyze_events():
+    logger.info("analyze_events request received. Files: %s, Form: %s, Headers: %s", list(request.files.keys()), list(request.form.keys()), dict(request.headers))
     if "video" not in request.files:
+        logger.warning("No 'video' key in request.files")
         return jsonify({"error": "No video file found in form field 'video'"}), 400
 
     video = request.files["video"]
     if not video.filename:
+        logger.warning("Empty filename for video")
         return jsonify({"error": "Empty filename"}), 400
 
     video_id = str(uuid.uuid4())

@@ -311,6 +311,11 @@ function setupEventListeners() {
   if (maximizeEventBtn) {
     maximizeEventBtn.addEventListener("click", () => {
       if (activeModalEvent) {
+        // Pause main player first to prevent dual audio/playback overlap
+        dom.realVideoElement.pause();
+        isPlaying = false;
+        updatePlayStateUI();
+
         document.getElementById("maxModalTitle").textContent = activeModalEvent.event || "Event";
         document.getElementById("maxModalTime").textContent = `Time: ${activeModalEvent.start_time || "--:--:--"} to ${activeModalEvent.end_time || "--:--:--"}`;
         document.getElementById("maxModalDuration").textContent = activeModalEvent.duration ? `Duration: ${activeModalEvent.duration} seconds` : activeModalEvent.people_count ? `Peak crowd: ${activeModalEvent.people_count} people` : "";
