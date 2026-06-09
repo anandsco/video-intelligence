@@ -1568,7 +1568,8 @@ function renderAnalysisEvents(events, video) {
 
   filteredEvents.forEach((event) => {
     const item = document.createElement("div");
-    item.className = "event-item";
+    const severityClass = event.event === "Physical Altercation" ? "event-physical-altercation" : event.event === "Running Activity" ? "event-running-activity" : event.event === "Crowd Formation" ? "event-crowd-formation" : "";
+    item.className = `event-item ${severityClass}`;
     item.dataset.eventIndex = String(currentAnalysisEvents.indexOf(event));
     const title = event.event || "Event";
     const time = event.start_time || "--:--:--";
@@ -1577,17 +1578,42 @@ function renderAnalysisEvents(events, video) {
     const pillClass = `event-pill ${event.event === "Crowd Formation" ? "pill-warm" : (event.event === "Running Activity" || event.event === "Physical Altercation") ? "pill-danger" : "pill-cool"}`;
     
     const isPerson = !!event.person_id;
-    const nameLabel = isPerson ? applyPersonAliasesToText(personAliases[event.person_id] || `Person ${event.person_id}`) : "Crowd / Area Event";
+    let subjectsHtml = '';
     
-    const subjectsHtml = `
-      <div class="event-subjects-detail">
-        <span class="subjects-label">Involved Subject:</span>
-        <span class="subject-badge-value ${isPerson ? 'badge-person' : 'badge-crowd'}">
-          ${isPerson ? `<span class="avatar-dot"></span>` : ''}
-          ${nameLabel}
-        </span>
-      </div>
-    `;
+    if (isPerson) {
+      const strVal = String(event.person_id);
+      const matches = strVal.match(/\d+/g) || [];
+      if (matches.length > 0) {
+        subjectsHtml = `
+          <div class="event-subjects-detail" style="display: flex; flex-direction: column; gap: 6px;">
+            <span class="subjects-label" style="font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted);">Involved Subjects:</span>
+            <div style="display: flex; flex-wrap: wrap; gap: 6px;">
+              ${matches.map(numStr => {
+                const id = parseInt(numStr, 10);
+                const alias = personAliases[id] || `Person ${id}`;
+                return `
+                  <span class="subject-badge-chip" data-person-id="${id}" style="cursor: pointer; display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; background: var(--primary-bg-tint); border: 1px solid var(--panel-border); border-radius: 999px; font-size: 11px; font-weight: 600; color: var(--text-main); transition: all 0.2s;">
+                    <span class="avatar-dot" style="width: 6px; height: 6px; background: var(--primary-accent); border-radius: 50%; display: inline-block;"></span>
+                    ${alias}
+                  </span>
+                `;
+              }).join("")}
+            </div>
+          </div>
+        `;
+      }
+    } else {
+      subjectsHtml = `
+        <div class="event-subjects-detail" style="display: flex; flex-direction: column; gap: 6px;">
+          <span class="subjects-label" style="font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted);">Involved Subjects:</span>
+          <div style="display: flex; flex-wrap: wrap; gap: 6px;">
+            <span class="subject-badge-chip" style="display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; background: rgba(6, 182, 212, 0.1); border: 1px solid rgba(6, 182, 212, 0.2); border-radius: 999px; font-size: 11px; font-weight: 600; color: var(--info-accent);">
+              Crowd / Area Event
+            </span>
+          </div>
+        </div>
+      `;
+    }
 
     item.innerHTML = `
       <div class="event-header-row" style="cursor: pointer; display: flex; justify-content: space-between; align-items: center; width: 100%;">
@@ -1600,24 +1626,38 @@ function renderAnalysisEvents(events, video) {
         </div>
       </div>
       <div class="event-details-collapsible collapsed" style="max-height: 0; overflow: hidden; transition: max-height 0.25s ease-out;">
-        <div style="padding-top: 10px; display: flex; flex-direction: column; gap: 8px;">
-          <div class="event-title" style="margin: 0; font-size: 13px; font-weight: 600; color: var(--text-main);">${nameLabel}</div>
+        <div class="event-expanded-card" style="margin-top: 12px; padding: 12px; border-radius: 10px; background: rgba(0, 0, 0, 0.2); border: 1px solid var(--panel-border); display: flex; flex-direction: column; gap: 10px;">
           ${subjectsHtml}
-          <div class="event-description" style="font-size: 11px; opacity: 0.85; margin: 0; line-height: 1.5; color: var(--text-main);">${description}</div>
-          <div class="event-meta-row" style="margin: 0; border: none; padding: 0; display: flex; flex-wrap: wrap; gap: 10px;">
-            <span>Involved: ${nameLabel}</span>
-            <span>Duration: ${duration}</span>
-            ${event.confidence ? `<span>Confidence ${(event.confidence * 100).toFixed(0)}%</span>` : ""}
+          <div class="event-description" style="font-size: 11.5px; opacity: 0.9; line-height: 1.5; color: var(--text-main); padding: 10px 12px; background: rgba(0,0,0,0.15); border-left: 3px solid var(--primary-accent); border-radius: 4px 8px 8px 4px; margin: 2px 0;">
+            ${description}
+          </div>
+          <div class="event-meta-row" style="margin: 0; border: none; padding: 0; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;">
+            <div style="display: flex; gap: 10px; font-size: 11px; color: var(--text-muted);">
+              <span>Duration: <strong>${duration}</strong></span>
+              ${event.confidence ? `<span>Confidence: <strong>${(event.confidence * 100).toFixed(0)}%</strong></span>` : ""}
+            </div>
+            <div style="display: flex; gap: 6px;">
+              <button class="event-play-btn" style="background: var(--primary-accent); color: #fff; border: none; border-radius: 6px; padding: 5px 10px; font-size: 10px; font-weight: 700; cursor: pointer; display: flex; align-items: center; gap: 4px; transition: all 0.2s;">
+                <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+                Play
+              </button>
+              <button class="event-zoom-btn" style="background: transparent; color: var(--text-main); border: 1px solid var(--panel-border); border-radius: 6px; padding: 5px 10px; font-size: 10px; font-weight: 700; cursor: pointer; display: flex; align-items: center; gap: 4px; transition: all 0.2s;">
+                <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
+                Maximize
+              </button>
+            </div>
           </div>
         </div>
       </div>
     `;
 
-    const header = item.querySelector(".event-header-row");
     const collapsible = item.querySelector(".event-details-collapsible");
     const chevron = item.querySelector(".event-chevron");
     
-    header.addEventListener("click", (e) => {
+    item.addEventListener("click", (e) => {
+      // Ignore click inside if they are clicking action buttons/chips
+      if (e.target.closest("button") || e.target.closest(".subject-badge-chip") || e.target.closest("input")) return;
+      
       const isCollapsed = collapsible.classList.contains("collapsed");
       
       // Close all other event items first to prevent visual clutter
@@ -1635,7 +1675,7 @@ function renderAnalysisEvents(events, video) {
 
       if (isCollapsed) {
         collapsible.classList.remove("collapsed");
-        collapsible.style.maxHeight = collapsible.scrollHeight + "px";
+        collapsible.style.maxHeight = collapsible.scrollHeight + 100 + "px";
         if (chevron) chevron.style.transform = "rotate(180deg)";
         openEventModal(event);
       } else {
@@ -1644,7 +1684,60 @@ function renderAnalysisEvents(events, video) {
         if (chevron) chevron.style.transform = "rotate(0deg)";
         closeEventModal();
       }
-      e.stopPropagation();
+    });
+
+    const playBtn = item.querySelector(".event-play-btn");
+    const zoomBtn = item.querySelector(".event-zoom-btn");
+    
+    if (playBtn) {
+      playBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        openEventModal(event);
+      });
+    }
+    
+    if (zoomBtn) {
+      zoomBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        dom.realVideoElement.pause();
+        isPlaying = false;
+        updatePlayStateUI();
+
+        document.getElementById("maxModalTitle").textContent = event.event || "Event";
+        document.getElementById("maxModalTime").textContent = `Time: ${event.start_time || "--:--:--"} to ${event.end_time || "--:--:--"}`;
+        document.getElementById("maxModalDuration").textContent = event.duration ? `Duration: ${event.duration} seconds` : event.people_count ? `Peak crowd: ${event.people_count} people` : "";
+        document.getElementById("maxModalDescription").textContent = applyPersonAliasesToText(event.description || "A surveillance incident was detected.");
+        
+        const maxVideo = document.getElementById("maxModalVideo");
+        maxVideo.src = event.clip_path || "";
+        maxVideo.load();
+        
+        populatePopupAnalysisSummary();
+        document.getElementById("maximizeModal").classList.remove("hidden");
+      });
+    }
+
+    const chips = item.querySelectorAll(".subject-badge-chip[data-person-id]");
+    chips.forEach(chip => {
+      chip.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const pId = parseInt(chip.dataset.personId, 10);
+        if (selectedPersonId === pId) {
+          selectedPersonId = null;
+        } else {
+          selectedPersonId = pId;
+        }
+        const sidebarChips = document.querySelectorAll(".person-chip");
+        sidebarChips.forEach(sc => {
+          const scId = parseInt(sc.dataset.personId, 10);
+          if (scId === selectedPersonId) {
+            sc.classList.add("active");
+          } else {
+            sc.classList.remove("active");
+          }
+        });
+        renderAnalysisEvents(currentAnalysisEvents, VIDEOS_DATABASE[activeVideoId]);
+      });
     });
 
     dom.eventList.appendChild(item);
@@ -1714,18 +1807,22 @@ function renderAnalysisSummary(events, people) {
     </div>
     
     <!-- Concise numbers row: Always visible! -->
-    <div class="summary-metrics-row" style="cursor: pointer; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 12px;">
-      <div class="summary-gauge-widget threat-${threatScore.toLowerCase()}" style="padding: 12px 6px; border-radius: 8px; text-align: center; border: 1px solid var(--panel-border); background: var(--chart-bg); transition: all 0.2s;">
-        <span class="widget-label" style="font-size: 9px; display: block; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em;">Threat</span>
-        <span class="widget-value" style="color: ${threatColor}; font-size: 14px; font-weight: 800; display: block; margin-top: 2px;">${threatScore}</span>
+    <div class="summary-metrics-row" style="cursor: pointer; display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-top: 12px;">
+      <div class="summary-gauge-widget threat-${threatScore.toLowerCase()}">
+        <span class="widget-label">Threat</span>
+        <span class="widget-value" style="color: ${threatColor};">${threatScore}</span>
       </div>
-      <div class="summary-gauge-widget" style="padding: 12px 6px; border-radius: 8px; text-align: center; border: 1px solid var(--panel-border); background: var(--chart-bg); transition: all 0.2s;">
-        <span class="widget-label" style="font-size: 9px; display: block; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em;">Density</span>
-        <span class="widget-value" style="font-size: 14px; font-weight: 700; display: block; margin-top: 2px; color: var(--text-main);">${((totalEvents / Math.max(1, durationSec)) * 60).toFixed(1)} /min</span>
+      <div class="summary-gauge-widget">
+        <span class="widget-label">Density</span>
+        <span class="widget-value">${((totalEvents / Math.max(1, durationSec)) * 60).toFixed(1)}/m</span>
       </div>
-      <div class="summary-gauge-widget" style="padding: 12px 6px; border-radius: 8px; text-align: center; border: 1px solid var(--panel-border); background: var(--chart-bg); transition: all 0.2s;">
-        <span class="widget-label" style="font-size: 9px; display: block; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em;">Subjects</span>
-        <span class="widget-value" style="font-size: 14px; font-weight: 700; display: block; margin-top: 2px; color: var(--text-main);">${totalPeople}</span>
+      <div class="summary-gauge-widget">
+        <span class="widget-label">Subjects</span>
+        <span class="widget-value">${totalPeople}</span>
+      </div>
+      <div class="summary-gauge-widget">
+        <span class="widget-label">Duration</span>
+        <span class="widget-value">${durationSec}s</span>
       </div>
     </div>
 
@@ -1898,11 +1995,15 @@ function populatePopupAnalysisSummary() {
     </div>
     <div class="summary-gauge-widget">
       <span class="widget-label">Incident Density</span>
-      <span class="widget-value">${((totalEvents / Math.max(1, durationSec)) * 60).toFixed(1)} /min</span>
+      <span class="widget-value">${((totalEvents / Math.max(1, durationSec)) * 60).toFixed(1)}/min</span>
     </div>
     <div class="summary-gauge-widget">
       <span class="widget-label">Total Subjects</span>
       <span class="widget-value">${people.length} Tracked</span>
+    </div>
+    <div class="summary-gauge-widget">
+      <span class="widget-label">Video Duration</span>
+      <span class="widget-value">${durationSec}s</span>
     </div>
   `;
 
