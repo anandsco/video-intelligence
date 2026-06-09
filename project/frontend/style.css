@@ -2372,3 +2372,269 @@ input[type="checkbox"]:checked + .checkbox-custom::after {
 .summary-gauge-widget.threat-low {
   border-left: 3px solid #22c55e !important;
 }
+
+
+/* ==========================================================================
+   Obsidian Theme & Squarish HUD Overrides
+   ========================================================================== */
+
+:root {
+  /* Ultra-Premium Obsidian HUD Dark Theme */
+  --bg-color: #040508;
+  --panel-bg: rgba(9, 10, 18, 0.82);
+  --panel-border: rgba(139, 92, 246, 0.22);
+  --panel-shadow: 0 20px 50px rgba(0, 0, 0, 0.85);
+  
+  --text-main: #f3f4f6;
+  --text-muted: #8b92a5;
+  --text-inverse: #020306;
+  
+  --primary-accent: #8b5cf6; /* glowing violet */
+  --primary-glow: rgba(139, 92, 246, 0.5);
+  --primary-hover: #7c3aed;
+  --primary-bg-tint: rgba(139, 92, 246, 0.16);
+  
+  --danger-accent: #ff2a51; /* crisp crimson */
+  --danger-glow: rgba(255, 42, 81, 0.55);
+  --danger-hover: #e01b3f;
+  --danger-bg-tint: rgba(255, 42, 81, 0.15);
+  --danger-border: rgba(255, 42, 81, 0.4);
+
+  --warning-accent: #f59e0b;
+  --warning-glow: rgba(245, 158, 11, 0.45);
+  --warning-bg-tint: rgba(245, 158, 11, 0.15);
+  
+  --info-accent: #06b6d4;
+  --info-glow: rgba(6, 182, 212, 0.45);
+  --info-bg-tint: rgba(6, 182, 212, 0.15);
+
+  --bg-subtle: rgba(255, 255, 255, 0.04);
+  --bg-track: rgba(255, 255, 255, 0.07);
+  --chart-bg: rgba(0, 0, 0, 0.45);
+  --glass-bg: rgba(255, 255, 255, 0.05);
+
+  /* Clean HUD Radii */
+  --radius-lg: 3px;
+  --radius-md: 2px;
+  --radius-sm: 1px;
+}
+
+/* Force dark theme body background */
+body {
+  background: radial-gradient(circle at 90% 10%, rgba(139, 92, 246, 0.08), transparent 50%),
+              radial-gradient(circle at 10% 90%, rgba(255, 42, 81, 0.06), transparent 50%),
+              #040508 !important;
+}
+
+/* Remove rounded corners from everything to establish the squarish HUD vibe */
+.dashboard-header,
+.panel-card,
+.back-btn,
+.help-btn,
+.theme-toggle,
+.action-circle-btn,
+.file-item,
+.thumbnail-container,
+.suspicious-badge,
+.delete-file-btn,
+.tab-time-banner,
+.banner-tab,
+.integrity-summary-card,
+.player-card,
+.analyze-events-btn,
+.video-container,
+.progress-track,
+.progress-fill,
+.people-panel,
+.person-chip,
+.person-avatar,
+.person-name-input,
+.person-focus-btn,
+.summary-gauge-widget,
+.chart-container,
+.event-item,
+.subject-badge-chip,
+.event-expanded-card,
+.event-description,
+.event-play-btn,
+.event-zoom-btn,
+.popup-modal-content,
+.popup-close-btn,
+.popup-video-container,
+.popup-badge,
+.event-description-box,
+.summary-max-btn,
+.summary-narrative-box,
+.summary-subjects-box,
+.summary-item,
+.user-avatar,
+.avatar-dot {
+  border-radius: 3px !important;
+}
+
+/* Specific elements that look better with slightly smaller radius */
+.subject-badge-chip,
+.suspicious-badge,
+.person-avatar,
+.user-avatar,
+.avatar-dot,
+.checkbox-custom {
+  border-radius: 2px !important;
+}
+
+/* Make custom checkbox square */
+.checkbox-custom {
+  border-radius: 2px !important;
+}
+
+/* Squarish telemetry details & cards */
+.active-event-telemetry,
+.system-status-widget,
+.cpu-load-widget,
+.model-config-widget,
+.active-telemetry-panel {
+  border-radius: 3px !important;
+}
+
+/* Dynamic design - Thin, sleek borders and obsidian backgrounds */
+.panel-card {
+  border: 1px solid rgba(255, 255, 255, 0.08) !important;
+  background: rgba(10, 11, 20, 0.85) !important;
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.8) !important;
+}
+
+.analysis-summary-card.collapsible-summary {
+  border-radius: 3px !important;
+  border: 1px solid rgba(255, 255, 255, 0.08) !important;
+  background: rgba(10, 11, 20, 0.85) !important;
+}
+
+.analysis-summary-card.collapsible-summary.collapsed {
+  background: rgba(9, 10, 18, 0.65) !important;
+  border-color: rgba(255, 255, 255, 0.04) !important;
+}
+
+/* Highlighted Event Item inside timeline */
+.event-item {
+  border-radius: 3px !important;
+  border: 1px solid rgba(255, 255, 255, 0.06) !important;
+  background: rgba(15, 16, 28, 0.6) !important;
+}
+
+.event-item:hover {
+  border-color: var(--primary-accent) !important;
+  background: rgba(139, 92, 246, 0.06) !important;
+}
+
+/* Enforce strictly square 1:1 metric widgets */
+.summary-metrics-row {
+  display: grid !important;
+  grid-template-columns: repeat(2, 1fr) !important;
+  gap: 12px !important;
+  margin-top: 14px !important;
+}
+
+/* Ensure popup modal also has a grid of square metrics */
+#popupMetricsRow {
+  display: grid !important;
+  grid-template-columns: repeat(4, 1fr) !important;
+  gap: 14px !important;
+  margin-top: 16px !important;
+}
+
+.summary-gauge-widget {
+  width: 100% !important;
+  aspect-ratio: 1 / 1 !important;
+  height: auto !important;
+  display: flex !important;
+  flex-direction: column !important;
+  justify-content: center !important;
+  align-items: center !important;
+  padding: 14px 10px !important;
+  box-sizing: border-box !important;
+  border: 1px solid rgba(255, 255, 255, 0.08) !important;
+  background: rgba(255, 255, 255, 0.02) !important;
+  transition: all 0.2s ease !important;
+}
+
+.summary-gauge-widget:hover {
+  border-color: var(--primary-accent) !important;
+  background: rgba(139, 92, 246, 0.08) !important;
+}
+
+.summary-gauge-widget.threat-critical {
+  border-left: 3px solid var(--danger-accent) !important;
+  background: rgba(255, 42, 81, 0.06) !important;
+  border-color: var(--danger-border) !important;
+}
+
+.summary-gauge-widget.threat-high {
+  border-left: 3px solid var(--warning-accent) !important;
+  background: rgba(245, 158, 11, 0.06) !important;
+  border-color: rgba(245, 158, 11, 0.3) !important;
+}
+
+.summary-gauge-widget.threat-medium {
+  border-left: 3px solid var(--info-accent) !important;
+  background: rgba(6, 182, 212, 0.06) !important;
+  border-color: rgba(6, 182, 212, 0.3) !important;
+}
+
+.summary-gauge-widget.threat-low {
+  border-left: 3px solid #22c55e !important;
+  background: rgba(34, 197, 94, 0.06) !important;
+  border-color: rgba(34, 197, 94, 0.3) !important;
+}
+
+.widget-label {
+  font-size: 10px !important;
+  font-weight: 700 !important;
+  color: var(--text-muted) !important;
+  text-transform: uppercase !important;
+  letter-spacing: 0.08em !important;
+  margin-bottom: 6px !important;
+}
+
+.widget-value {
+  font-family: var(--font-display) !important;
+  font-size: 18px !important;
+  font-weight: 800 !important;
+  color: var(--text-main) !important;
+  line-height: 1.2 !important;
+  text-align: center !important;
+}
+
+/* Sleek borders and highlights for active cards */
+.file-item.active {
+  border-color: var(--primary-accent) !important;
+  background: rgba(139, 92, 246, 0.08) !important;
+  box-shadow: 0 0 15px rgba(139, 92, 246, 0.15) !important;
+}
+
+.person-chip.active {
+  border-color: var(--primary-accent) !important;
+  background: rgba(139, 92, 246, 0.08) !important;
+}
+
+/* Buttons visual overhaul */
+button {
+  text-transform: uppercase !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.05em !important;
+}
+
+.analyze-events-btn {
+  background: var(--primary-accent) !important;
+  border: 1px solid rgba(255, 255, 255, 0.1) !important;
+  transition: all 0.2s !important;
+}
+
+.analyze-events-btn:hover {
+  background: var(--primary-hover) !important;
+  box-shadow: 0 0 15px var(--primary-glow) !important;
+  transform: translateY(-1px);
+}
+
+.analyze-events-btn:active {
+  transform: translateY(0);
+}

@@ -27,6 +27,16 @@ PROMPT = (
     "Return a concise, detailed incident report in one sentence."
 )
 
+ALTERCATION_PROMPT = (
+    "You are a CCTV surveillance analyst.\n\n"
+    "Analyze the sequence of frames from a security camera. Labeled bounding boxes (e.g. 'Person 1', 'Person 2', etc.) are superimposed on the people in the images.\n\n"
+    "Describe the physical altercation in detail. Specifically, determine and include in your description:\n"
+    "1. If they were using a knife or weapon (and identify which Person IDs if visible).\n"
+    "2. Who actually was fighting (which Person IDs are actively exchanging blows, wrestling, or attacking).\n"
+    "3. Who was trying to intervene or stop the fight (which Person IDs are separating the fighters, holding someone back, or attempting to de-escalate).\n\n"
+    "Be direct and concise. Use the Person IDs labeled in the boxes to refer to individuals."
+)
+
 logger = logging.getLogger(__name__)
 
 
@@ -47,13 +57,13 @@ def _encode_image(path: Path) -> str:
     return base64.b64encode(path.read_bytes()).decode("utf-8")
 
 
-def _call_ollama(frame_paths: list[Path]) -> str:
+def _call_ollama(frame_paths: list[Path], prompt: str = PROMPT) -> str:
     payload = {
         "model": OLLAMA_MODEL,
         "messages": [
             {
                 "role": "user",
-                "content": PROMPT,
+                "content": prompt,
                 "images": [_encode_image(path) for path in frame_paths],
             },
         ],
@@ -65,13 +75,20 @@ def _call_ollama(frame_paths: list[Path]) -> str:
     return data.get("message", {}).get("content", "").strip()
 
 
-def describe_event_frames(frame_paths: Iterable[Path]) -> str:
+def describe_event_frames(frame_paths: Iterable[Path], prompt: str = PROMPT) -> str:
     frame_paths = list(frame_paths)
     if not frame_paths:
         return "A surveillance event was detected."
 
     try:
-        description = _call_ollama(frame_paths[:1])
+        import numpy as np
+        # Sample at most 3 frames to keep the Ollama processing very fast
+        if len(frame_paths) > 3:
+            indices = np.linspace(0, len(frame_paths) - 1, num=3, dtype=int)
+            sampled_subset = [frame_paths[idx] for idx in indices]
+        else:
+            sampled_subset = frame_paths
+        description = _call_ollama(sampled_subset, prompt)
         return description or "A surveillance event was detected."
     except Exception:
         logger.warning("Llama vision request failed; returning fallback description")

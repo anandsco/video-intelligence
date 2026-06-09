@@ -299,9 +299,11 @@ function setupEventListeners() {
   });
 
   // Theme Toggles
-  dom.themeToggleBtn.addEventListener("click", () => {
-    document.body.classList.toggle("light-theme");
-  });
+  if (dom.themeToggleBtn) {
+    dom.themeToggleBtn.addEventListener("click", () => {
+      document.body.classList.toggle("light-theme");
+    });
+  }
 
   dom.analyzeEventsBtn.addEventListener("click", analyzeEventsForCurrentVideo);
   dom.closeEventModal.addEventListener("click", closeEventModal);
@@ -1592,7 +1594,7 @@ function renderAnalysisEvents(events, video) {
                 const id = parseInt(numStr, 10);
                 const alias = personAliases[id] || `Person ${id}`;
                 return `
-                  <span class="subject-badge-chip" data-person-id="${id}" style="cursor: pointer; display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; background: var(--primary-bg-tint); border: 1px solid var(--panel-border); border-radius: 999px; font-size: 11px; font-weight: 600; color: var(--text-main); transition: all 0.2s;">
+                  <span class="subject-badge-chip" data-person-id="${id}" style="cursor: pointer; display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; background: var(--primary-bg-tint); border: 1px solid var(--panel-border); border-radius: 2px; font-size: 11px; font-weight: 600; color: var(--text-main); transition: all 0.2s;">
                     <span class="avatar-dot" style="width: 6px; height: 6px; background: var(--primary-accent); border-radius: 50%; display: inline-block;"></span>
                     ${alias}
                   </span>
@@ -1607,7 +1609,7 @@ function renderAnalysisEvents(events, video) {
         <div class="event-subjects-detail" style="display: flex; flex-direction: column; gap: 6px;">
           <span class="subjects-label" style="font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted);">Involved Subjects:</span>
           <div style="display: flex; flex-wrap: wrap; gap: 6px;">
-            <span class="subject-badge-chip" style="display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; background: rgba(6, 182, 212, 0.1); border: 1px solid rgba(6, 182, 212, 0.2); border-radius: 999px; font-size: 11px; font-weight: 600; color: var(--info-accent);">
+            <span class="subject-badge-chip" style="display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; background: rgba(6, 182, 212, 0.1); border: 1px solid rgba(6, 182, 212, 0.2); border-radius: 2px; font-size: 11px; font-weight: 600; color: var(--info-accent);">
               Crowd / Area Event
             </span>
           </div>
@@ -1626,9 +1628,9 @@ function renderAnalysisEvents(events, video) {
         </div>
       </div>
       <div class="event-details-collapsible collapsed" style="max-height: 0; overflow: hidden; transition: max-height 0.25s ease-out;">
-        <div class="event-expanded-card" style="margin-top: 12px; padding: 12px; border-radius: 10px; background: rgba(0, 0, 0, 0.2); border: 1px solid var(--panel-border); display: flex; flex-direction: column; gap: 10px;">
+        <div class="event-expanded-card" style="margin-top: 12px; padding: 12px; border-radius: 3px; background: rgba(0, 0, 0, 0.2); border: 1px solid var(--panel-border); display: flex; flex-direction: column; gap: 10px;">
           ${subjectsHtml}
-          <div class="event-description" style="font-size: 11.5px; opacity: 0.9; line-height: 1.5; color: var(--text-main); padding: 10px 12px; background: rgba(0,0,0,0.15); border-left: 3px solid var(--primary-accent); border-radius: 4px 8px 8px 4px; margin: 2px 0;">
+          <div class="event-description" style="font-size: 11.5px; opacity: 0.9; line-height: 1.5; color: var(--text-main); padding: 10px 12px; background: rgba(0,0,0,0.15); border-left: 3px solid var(--primary-accent); border-radius: 2px; margin: 2px 0;">
             ${description}
           </div>
           <div class="event-meta-row" style="margin: 0; border: none; padding: 0; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;">
@@ -1637,11 +1639,11 @@ function renderAnalysisEvents(events, video) {
               ${event.confidence ? `<span>Confidence: <strong>${(event.confidence * 100).toFixed(0)}%</strong></span>` : ""}
             </div>
             <div style="display: flex; gap: 6px;">
-              <button class="event-play-btn" style="background: var(--primary-accent); color: #fff; border: none; border-radius: 6px; padding: 5px 10px; font-size: 10px; font-weight: 700; cursor: pointer; display: flex; align-items: center; gap: 4px; transition: all 0.2s;">
+              <button class="event-play-btn" style="background: var(--primary-accent); color: #fff; border: none; border-radius: 2px; padding: 5px 10px; font-size: 10px; font-weight: 700; cursor: pointer; display: flex; align-items: center; gap: 4px; transition: all 0.2s;">
                 <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
                 Play
               </button>
-              <button class="event-zoom-btn" style="background: transparent; color: var(--text-main); border: 1px solid var(--panel-border); border-radius: 6px; padding: 5px 10px; font-size: 10px; font-weight: 700; cursor: pointer; display: flex; align-items: center; gap: 4px; transition: all 0.2s;">
+              <button class="event-zoom-btn" style="background: transparent; color: var(--text-main); border: 1px solid var(--panel-border); border-radius: 2px; padding: 5px 10px; font-size: 10px; font-weight: 700; cursor: pointer; display: flex; align-items: center; gap: 4px; transition: all 0.2s;">
                 <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
                 Maximize
               </button>
@@ -1797,7 +1799,7 @@ function renderAnalysisSummary(events, people) {
         <span class="summary-eyebrow" style="font-size: 11px; font-weight: 700; color: var(--primary-accent); text-transform: uppercase; letter-spacing: 0.05em;">All Events Summary</span>
       </div>
       <div style="display: flex; align-items: center; gap: 8px;">
-        <button class="summary-max-btn" title="Open Full Screen Report" style="background: transparent; border: none; padding: 4px; border-radius: 6px; color: var(--text-muted); cursor: pointer; display: flex; align-items: center; justify-content: center; transition: all 0.2s;">
+        <button class="summary-max-btn" title="Open Full Screen Report" style="background: transparent; border: none; padding: 4px; border-radius: 2px; color: var(--text-muted); cursor: pointer; display: flex; align-items: center; justify-content: center; transition: all 0.2s;">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
         </button>
         <div class="summary-chevron" style="transition: transform 0.25s ease; color: var(--text-muted); display: flex; align-items: center;">
@@ -1835,7 +1837,7 @@ function renderAnalysisSummary(events, people) {
           <strong>Tracked subjects for review:</strong> ${people.map(p => personAliases[p.person_id] || p.label).join(", ") || "None"}
         </div>
         
-        <div class="summary-narrative-box" style="padding: 12px; background: var(--bg-subtle); border-left: 3px solid var(--primary-accent); border-radius: 4px 8px 8px 4px; line-height: 1.5; margin: 0;">
+        <div class="summary-narrative-box" style="padding: 12px; background: var(--bg-subtle); border-left: 3px solid var(--primary-accent); border-radius: 2px; line-height: 1.5; margin: 0;">
           <p class="narrative-text" style="font-size: 12px; color: var(--text-main); margin: 0; opacity: 0.9;">${fullNarrative}</p>
         </div>
 
@@ -1843,13 +1845,13 @@ function renderAnalysisSummary(events, people) {
         <div class="summary-charts-row" style="display: flex; flex-direction: column; gap: 14px; margin-top: 4px; padding-top: 12px; border-top: 1px solid var(--panel-border);">
           <div class="chart-col">
             <span class="chart-title" style="font-size: 10px; font-weight: 700; text-transform: uppercase; color: var(--text-muted); display: block; margin-bottom: 6px;">Activity Timeline Trend</span>
-            <div class="chart-container" style="background: var(--chart-bg); padding: 8px; border-radius: 6px; border: 1px solid var(--panel-border);">
+            <div class="chart-container" style="background: var(--chart-bg); padding: 8px; border-radius: 2px; border: 1px solid var(--panel-border);">
               ${svgTimeline}
             </div>
           </div>
           <div class="chart-col">
             <span class="chart-title" style="font-size: 10px; font-weight: 700; text-transform: uppercase; color: var(--text-muted); display: block; margin-bottom: 6px;">Subject Activity Share</span>
-            <div class="chart-container flex-col" style="background: var(--chart-bg); padding: 8px; border-radius: 6px; border: 1px solid var(--panel-border); display: flex; flex-direction: column; gap: 6px;">
+            <div class="chart-container flex-col" style="background: var(--chart-bg); padding: 8px; border-radius: 2px; border: 1px solid var(--panel-border); display: flex; flex-direction: column; gap: 6px;">
               ${subjectBarsHtml}
             </div>
           </div>
@@ -2026,17 +2028,34 @@ function buildNarrativeParagraph(events, people) {
   let text = `During the surveillance period, a total of ${events.length} event(s) were logged involving ${people.length} tracked subject(s) (${activeNames.join(', ')}). `;
   
   if (altercationEvents.length > 0) {
-    text += `A physical struggle or altercation was detected, indicating a critical security incident. `;
+    const altercationDescriptions = altercationEvents
+      .map(e => e.description)
+      .filter(Boolean)
+      .filter((value, index, self) => self.indexOf(value) === index);
+      
+    if (altercationDescriptions.length > 0) {
+      text += altercationDescriptions.join(" ");
+    } else {
+      text += `A physical struggle or altercation was detected, indicating a critical security incident. `;
+    }
   }
   if (runningEvents.length > 0) {
-    text += `Running movement was identified, with subjects showing elevated velocity peaks. `;
+    const runningDescriptions = runningEvents
+      .map(e => e.description)
+      .filter(Boolean)
+      .filter((value, index, self) => self.indexOf(value) === index);
+    if (runningDescriptions.length > 0) {
+      text += " " + runningDescriptions.join(" ");
+    } else {
+      text += `Running movement was identified, with subjects showing elevated velocity peaks. `;
+    }
   }
   if (crowdCount > 0) {
-    text += `Pedestrian accumulation formed a crowd peaking at ${crowdCount} individuals, which may obstruct egress routes. `;
+    text += ` Pedestrian accumulation formed a crowd peaking at ${crowdCount} individuals, which may obstruct egress routes. `;
   }
   
-  text += "Immediate supervisor review is recommended. Forensic video clips have been generated for all logged incidents.";
-  return text;
+  text += " Immediate supervisor review is recommended. Forensic video clips have been generated for all logged incidents.";
+  return formatDescriptionWithAliases(text);
 }
 
 function renderSvgCharts(events, people, videoDuration) {

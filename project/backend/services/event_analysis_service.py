@@ -20,7 +20,7 @@ except Exception:  # pragma: no cover - torch is expected on the GPU server
 from models.event_schema import EventAnalysisResult, SurveillanceEvent
 from services.event_tracking import make_tracked_detection
 from services.ffmpeg_service import create_event_clip
-from services.llama_vision import describe_event_frames, detect_events_from_video
+from services.llama_vision import describe_event_frames, detect_events_from_video, ALTERCATION_PROMPT
 from storage.db import store_analysis_event, update_analysis_job
 from utils.config import (
     ANALYSIS_BATCH_SIZE,
@@ -287,27 +287,30 @@ def _track_and_clip_segment(
     track_id_map: Dict[int, int] = {}
     involved_person_ids = set()
     frame_index = start_frame
+    active_tracks = []
     while frame_index <= end_frame:
         ok, frame = capture.read()
         if not ok:
             break
-        try:
-            results = model.predict(frame, verbose=False, device=device, half=use_half, conf=0.25, imgsz=640)
-        except Exception:
-            results = model.predict(frame, verbose=False, device=device, half=use_half, conf=0.25, imgsz=640)
-        result = results[0]
-        detections = []
-        for box in result.boxes:
-            cls_id = int(box.cls[0]) if box.cls is not None else -1
-            if cls_id != 0:
-                continue
-            xyxy = box.xyxy[0].tolist()
-            box_tuple = tuple(map(float, xyxy))
-            confidence = float(box.conf[0]) if box.conf is not None else 0.0
-            if confidence < TRACK_CONFIDENCE_THRESHOLD:
-                continue
-            detections.append((box_tuple, confidence))
-        active_tracks = segment_tracker.update(detections)
+        # Speed optimization: Run YOLO object detection on every 3rd frame, persist tracks on intermediate frames
+        if (frame_index - start_frame) % 3 == 0 or not active_tracks:
+            try:
+                results = model.predict(frame, verbose=False, device=device, half=use_half, conf=0.25, imgsz=640)
+            except Exception:
+                results = model.predict(frame, verbose=False, device=device, half=use_half, conf=0.25, imgsz=640)
+            result = results[0]
+            detections = []
+            for box in result.boxes:
+                cls_id = int(box.cls[0]) if box.cls is not None else -1
+                if cls_id != 0:
+                    continue
+                xyxy = box.xyxy[0].tolist()
+                box_tuple = tuple(map(float, xyxy))
+                confidence = float(box.conf[0]) if box.conf is not None else 0.0
+                if confidence < TRACK_CONFIDENCE_THRESHOLD:
+                    continue
+                detections.append((box_tuple, confidence))
+            active_tracks = segment_tracker.update(detections)
         for track in active_tracks:
             track_id = track["id"]
             if track_id not in track_id_map:
@@ -593,6 +596,21 @@ def analyze_video_events(
                     person_id_str = f"{involved_ids[0]} & Person " + " & Person ".join(str(x) for x in involved_ids[1:])
                 else:
                     person_id_str = involved_ids[0]
+
+            if evt_name == "Physical Altercation":
+                duration = max(0.5, end_sec - start_sec)
+                frame_paths = _sample_frames(clip_path, 0.0, duration)
+                vlm_desc = describe_event_frames(frame_paths, prompt=ALTERCATION_PROMPT) if frame_paths else ""
+                
+                # Clean up sampled frames
+                for f in frame_paths:
+                    try:
+                        f.unlink(missing_ok=True)
+                    except Exception:
+                        pass
+                
+                if vlm_desc and "unavailable" not in vlm_desc.lower():
+                    evt_desc = f"A physical altercation was detected involving Person {person_id_str or 'unknown'}. Visual analysis confirms: {vlm_desc.strip()}"
                     
             evt_obj = SurveillanceEvent(
                 event_id=event_id,
@@ -841,8 +859,20 @@ def analyze_video_events(
             event.person_id = person_id_str
             event.people_count = len(involved_ids) if involved_ids else 0
             
-            frame_paths = _sample_frames(video_path, start_seconds, end_seconds)
-            vlm_desc = describe_event_frames(frame_paths[:12]) if frame_paths else ""
+            if event.event == "Physical Altercation":
+                duration = max(0.5, end_seconds - start_seconds)
+                frame_paths = _sample_frames(clip_path, 0.0, duration)
+                vlm_desc = describe_event_frames(frame_paths, prompt=ALTERCATION_PROMPT) if frame_paths else ""
+            else:
+                frame_paths = _sample_frames(video_path, start_seconds, end_seconds)
+                vlm_desc = describe_event_frames(frame_paths[:12]) if frame_paths else ""
+                
+            # Clean up sampled frames
+            for f in frame_paths:
+                try:
+                    f.unlink(missing_ok=True)
+                except Exception:
+                    pass
             duration = max(0.5, end_seconds - start_seconds)
             event.duration = int(round(duration))
             has_overlap = any(start_seconds <= r["timestamp"] <= end_seconds for r in overlap_records)
