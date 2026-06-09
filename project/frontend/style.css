@@ -1981,39 +1981,9 @@ input[type="checkbox"]:checked + .checkbox-custom::after {
   justify-content: center;
 }
 
-/* Desktop fixed height layout to prevent scrolling off-screen and empty panel voids */
-@media (min-width: 1201px) {
+/* Widescreen margins */
+@media (min-width: 1600px) {
   .app-container {
-    height: 100vh;
-    overflow: hidden;
-  }
-  
-  .dashboard-main {
-    display: grid;
-    grid-template-columns: 310px 1fr;
-    gap: 16px;
-    align-items: stretch;
-    flex: 1;
-    min-height: 0;
-    height: calc(100vh - 68px - 48px);
-  }
-
-  .project-files-panel {
-    height: 100%;
-    overflow: hidden;
-    display: flex;
-    flex-direction: column;
-  }
-  
-  .files-list {
-    flex: 1;
-    overflow-y: auto;
-    max-height: none !important;
-  }
-
-  .middle-column-group {
-    height: 100%;
-    overflow-y: auto;
-    padding-right: 4px;
+    margin: 0 auto;
   }
 }
