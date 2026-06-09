@@ -286,31 +286,28 @@ def _track_and_clip_segment(
     segment_tracker = CustomTracker(iou_threshold=0.15, max_lost_frames=15, max_distance=350.0)
     track_id_map: Dict[int, int] = {}
     involved_person_ids = set()
-    active_tracks = []
     frame_index = start_frame
     while frame_index <= end_frame:
         ok, frame = capture.read()
         if not ok:
             break
-        is_step = ((frame_index - start_frame) % ANALYSIS_FRAME_STEP == 0)
-        if is_step:
-            try:
-                results = model.predict(frame, verbose=False, device=device, half=use_half, conf=0.25, imgsz=640)
-            except Exception:
-                results = model.predict(frame, verbose=False, device=device, half=use_half, conf=0.25, imgsz=640)
-            result = results[0]
-            detections = []
-            for box in result.boxes:
-                cls_id = int(box.cls[0]) if box.cls is not None else -1
-                if cls_id != 0:
-                    continue
-                xyxy = box.xyxy[0].tolist()
-                box_tuple = tuple(map(float, xyxy))
-                confidence = float(box.conf[0]) if box.conf is not None else 0.0
-                if confidence < TRACK_CONFIDENCE_THRESHOLD:
-                    continue
-                detections.append((box_tuple, confidence))
-            active_tracks = segment_tracker.update(detections)
+        try:
+            results = model.predict(frame, verbose=False, device=device, half=use_half, conf=0.25, imgsz=640)
+        except Exception:
+            results = model.predict(frame, verbose=False, device=device, half=use_half, conf=0.25, imgsz=640)
+        result = results[0]
+        detections = []
+        for box in result.boxes:
+            cls_id = int(box.cls[0]) if box.cls is not None else -1
+            if cls_id != 0:
+                continue
+            xyxy = box.xyxy[0].tolist()
+            box_tuple = tuple(map(float, xyxy))
+            confidence = float(box.conf[0]) if box.conf is not None else 0.0
+            if confidence < TRACK_CONFIDENCE_THRESHOLD:
+                continue
+            detections.append((box_tuple, confidence))
+        active_tracks = segment_tracker.update(detections)
         for track in active_tracks:
             track_id = track["id"]
             if track_id not in track_id_map:
@@ -562,11 +559,6 @@ def analyze_video_events(
         crowd_state = {"start": None, "last_seen": None, "peak": 0}
         tracker = CustomTracker(iou_threshold=0.15, max_lost_frames=15, max_distance=350.0)
         
-        # Temp full annotated video writer
-        annotated_video_path = ANALYSIS_CLIP_DIR / f"annotated_{video_id}.mp4"
-        fourcc = cv2.VideoWriter_fourcc(*'mp4v')
-        video_writer = cv2.VideoWriter(str(annotated_video_path), fourcc, fps, (width, height))
-        
         active_tracks = []
         
         progress("Beginning full YOLO tracking loop...")
@@ -667,7 +659,7 @@ def analyze_video_events(
                                 event_id,
                                 duration=max(1.0, crowd_state["last_seen"] - crowd_state["start"]),
                                 people_count=crowd_state["peak"],
-                            )
+                             )
                         crowd_state = {"start": None, "last_seen": None, "peak": 0}
                         
                 for track in tracked_people:
@@ -712,26 +704,11 @@ def analyze_video_events(
                     state["previous_center"] = track.centroid
                     state["previous_timestamp"] = timestamp
                     
-            for track in active_tracks:
-                track_id = track["id"]
-                seq_id = track_id_map.get(track_id, track_id)
-                box = track["box"]
-                color = _get_color(seq_id)
-                x1, y1, x2, y2 = map(int, box)
-                cv2.rectangle(frame, (x1, y1), (x2, y2), color, 2)
-                label = f"Person {seq_id}"
-                (w, h), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.6, 1)
-                text_y = max(y1, 20)
-                cv2.rectangle(frame, (x1, text_y - 20), (x1 + w, text_y), color, -1)
-                cv2.putText(frame, label, (x1, text_y - 5), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 1, cv2.LINE_AA)
-                
-            video_writer.write(frame)
             if (frame_index + 1) % max(1, int(fps)) == 0:
                 progress(f"Processed frame {frame_index + 1}/{total_frames or '?'}")
             frame_index += 1
             
         capture.release()
-        video_writer.release()
         
         for pair, state in overlap_state.items():
             if not state["emitted"]:
@@ -778,7 +755,26 @@ def analyze_video_events(
         for event in raw_event_records:
             start_seconds = _parse_timestamp(event.start_time)
             end_seconds = _parse_timestamp(event.end_time)
-            clip_path = _clip_event(video_path, event.event_id, start_seconds, end_seconds, video_id)
+            
+            # Targeted frame-by-frame tracking loop over the event window
+            clip_path, involved_ids = _track_and_clip_segment(
+                video_path, start_seconds, end_seconds, event.event_id, video_id, model, device, use_half
+            )
+            
+            if not clip_path:
+                continue
+                
+            # Format combined person_id string
+            person_id_str = None
+            if involved_ids:
+                if len(involved_ids) > 1:
+                    person_id_str = f"{involved_ids[0]} & Person " + " & Person ".join(str(x) for x in involved_ids[1:])
+                else:
+                    person_id_str = involved_ids[0]
+            
+            event.person_id = person_id_str
+            event.people_count = len(involved_ids) if involved_ids else 0
+            
             frame_paths = _sample_frames(video_path, start_seconds, end_seconds)
             vlm_desc = describe_event_frames(frame_paths[:12]) if frame_paths else ""
             duration = max(0.5, end_seconds - start_seconds)
@@ -852,11 +848,6 @@ def analyze_video_events(
                         "end_time": event.end_time,
                     })
             event_id += 1
-            
-        try:
-            annotated_video_path.unlink(missing_ok=True)
-        except Exception:
-            pass
 
     persons = list(seen_people.values())
     summary = _build_summary(event_records, persons)

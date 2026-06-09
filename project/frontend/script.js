@@ -154,7 +154,7 @@ const dom = {
   modalEventTime: document.getElementById("modalEventTime"),
   modalEventDuration: document.getElementById("modalEventDuration"),
   modalEventDescription: document.getElementById("modalEventDescription"),
-  eventClipPlayer: document.getElementById("eventClipPlayer")
+  eventClipPlayer: document.getElementById("realVideoElement")
 };
 
 const ctx = dom.canvas.getContext("2d");
@@ -1872,6 +1872,9 @@ function renderPeopleList(people) {
       updatePersonAliasesInPlace(person.person_id, alias);
       updateRenderedEventDescriptions();
       updateSummaryCard();
+      if (activeModalEvent) {
+        dom.modalEventDescription.textContent = applyPersonAliasesToText(activeModalEvent.description || "A surveillance incident was detected.");
+      }
     });
     personCard.querySelector(".person-focus-btn").addEventListener("click", (event) => {
       event.stopPropagation();
@@ -1957,14 +1960,33 @@ function openEventModal(event) {
   dom.modalEventTime.textContent = `Time: ${event.start_time || "--:--:--"} to ${event.end_time || "--:--:--"}`;
   dom.modalEventDuration.textContent = event.duration ? `Duration: ${event.duration} seconds` : event.people_count ? `Peak crowd: ${event.people_count} people` : "";
   dom.modalEventDescription.textContent = applyPersonAliasesToText(event.description || "A surveillance incident was detected.");
-  dom.eventClipPlayer.src = event.clip_path || "";
+  
+  // Set main player source to event clip and start playing
+  dom.realVideoElement.src = event.clip_path || "";
+  dom.realVideoElement.load();
+  dom.realVideoElement.play().catch(err => console.log("Video autoplay blocked/interrupted:", err));
+  
   dom.eventModal.classList.remove("hidden");
 }
 
 function closeEventModal() {
   activeModalEvent = null;
   dom.eventModal.classList.add("hidden");
-  dom.eventClipPlayer.pause();
-  dom.eventClipPlayer.removeAttribute("src");
-  dom.eventClipPlayer.load();
+  dom.realVideoElement.pause();
+  
+  // Restore the original full video file if available
+  const video = VIDEOS_DATABASE[activeVideoId];
+  if (video && video.fileBlobUrl) {
+    dom.realVideoElement.src = video.fileBlobUrl;
+    dom.realVideoElement.load();
+    dom.realVideoElement.controls = true;
+    dom.playbackStatusText.textContent = "Paused";
+    const playIcon = document.getElementById("playIcon");
+    const pauseIcon = document.getElementById("pauseIcon");
+    if (playIcon) playIcon.classList.remove("hidden");
+    if (pauseIcon) pauseIcon.classList.add("hidden");
+  } else {
+    dom.realVideoElement.removeAttribute("src");
+    dom.realVideoElement.load();
+  }
 }
