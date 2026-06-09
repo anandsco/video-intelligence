@@ -302,9 +302,37 @@ function setupEventListeners() {
 
   dom.analyzeEventsBtn.addEventListener("click", analyzeEventsForCurrentVideo);
   dom.closeEventModal.addEventListener("click", closeEventModal);
-  dom.eventModal.addEventListener("click", (e) => {
-    if (e.target === dom.eventModal) closeEventModal();
-  });
+  
+  // Maximize Event Modal listeners
+  const maximizeModal = document.getElementById("maximizeModal");
+  const maximizeEventBtn = document.getElementById("maximizeEventBtn");
+  const closeMaximizeModal = document.getElementById("closeMaximizeModal");
+  
+  if (maximizeEventBtn) {
+    maximizeEventBtn.addEventListener("click", () => {
+      if (activeModalEvent) {
+        document.getElementById("maxModalTitle").textContent = activeModalEvent.event || "Event";
+        document.getElementById("maxModalTime").textContent = `Time: ${activeModalEvent.start_time || "--:--:--"} to ${activeModalEvent.end_time || "--:--:--"}`;
+        document.getElementById("maxModalDuration").textContent = activeModalEvent.duration ? `Duration: ${activeModalEvent.duration} seconds` : activeModalEvent.people_count ? `Peak crowd: ${activeModalEvent.people_count} people` : "";
+        document.getElementById("maxModalDescription").textContent = applyPersonAliasesToText(activeModalEvent.description || "A surveillance incident was detected.");
+        
+        const maxVideo = document.getElementById("maxModalVideo");
+        maxVideo.src = activeModalEvent.clip_path || "";
+        maxVideo.load();
+        
+        maximizeModal.classList.remove("hidden");
+      }
+    });
+  }
+  
+  if (closeMaximizeModal) {
+    closeMaximizeModal.addEventListener("click", () => {
+      const maxVideo = document.getElementById("maxModalVideo");
+      maxVideo.pause();
+      maxVideo.src = "";
+      maximizeModal.classList.add("hidden");
+    });
+  }
   dom.modalEventTitle.addEventListener("input", (e) => {
     if (activeModalEvent) {
       activeModalEvent.event = e.target.value.trim() || "Event";
@@ -465,7 +493,7 @@ function loadVideo(videoId) {
     dom.realVideoElement.src = video.fileBlobUrl;
     dom.realVideoElement.load();
     dom.realVideoElement.playbackRate = playbackRate;
-    dom.realVideoElement.controls = true;
+    dom.realVideoElement.controls = false;
   } else {
     dom.realVideoElement.src = "";
   }
@@ -1626,7 +1654,7 @@ function renderAnalysisSummary(events, people) {
     </div>
 
     <div class="summary-metrics-row">
-      <div class="summary-gauge-widget">
+      <div class="summary-gauge-widget threat-${threatScore.toLowerCase()}">
         <span class="widget-label">Threat Level</span>
         <span class="widget-value" style="color: ${threatColor}; font-weight: 800;">${threatScore}</span>
       </div>
@@ -1979,7 +2007,7 @@ function closeEventModal() {
   if (video && video.fileBlobUrl) {
     dom.realVideoElement.src = video.fileBlobUrl;
     dom.realVideoElement.load();
-    dom.realVideoElement.controls = true;
+    dom.realVideoElement.controls = false;
     dom.playbackStatusText.textContent = "Paused";
     const playIcon = document.getElementById("playIcon");
     const pauseIcon = document.getElementById("pauseIcon");

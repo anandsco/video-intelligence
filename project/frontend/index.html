@@ -99,7 +99,7 @@
             </div>
             <div class="video-container">
               <!-- Hidden real video element to drive video frames -->
-              <video id="realVideoElement" class="analysis-video" preload="auto" crossorigin="anonymous" playsinline controls></video>
+              <video id="realVideoElement" class="analysis-video" preload="auto" crossorigin="anonymous" playsinline></video>
               
               <canvas id="mockVideoCanvas" width="480" height="600" class="mock-video-canvas hidden"></canvas>
               
@@ -158,8 +158,12 @@
                   <label>Narrative Summary</label>
                   <p class="event-description-box" id="modalEventDescription">Description</p>
                 </div>
-                <div class="action-row">
-                  <button class="btn-clear-selection" id="closeEventModal">
+                <div class="action-row" style="display: flex; gap: 10px; justify-content: flex-end; margin-top: 8px;">
+                  <button class="btn-maximize" id="maximizeEventBtn" type="button" style="display: flex; align-items: center; gap: 6px; padding: 10px 16px; border-radius: 10px; font-weight: 600; cursor: pointer; border: 1px solid var(--panel-border); background: var(--bg-subtle); color: var(--text-main); transition: all 0.2s;">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
+                    Maximize View
+                  </button>
+                  <button class="btn-clear-selection" id="closeEventModal" type="button">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle; margin-right: 4px;"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>
                     Return to Full Video
                   </button>
@@ -222,6 +226,33 @@
     </div>
 
     <!-- Old event modal placeholder removed since it is now inline -->
+    
+    <!-- Maximize View Popup Card Modal -->
+    <div class="popup-modal hidden" id="maximizeModal" role="dialog" aria-modal="true">
+      <div class="popup-modal-content">
+        <div class="popup-modal-header">
+          <h3 id="maxModalTitle">Event Details</h3>
+          <button class="popup-close-btn" id="closeMaximizeModal" aria-label="Close Maximize View">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+        <div class="popup-modal-body">
+          <div class="popup-video-container">
+            <video id="maxModalVideo" controls autoplay playsinline></video>
+          </div>
+          <div class="popup-details-container">
+            <div class="popup-meta-row">
+              <span class="popup-badge" id="maxModalTime">Time: --:--:--</span>
+              <span class="popup-badge duration" id="maxModalDuration">Duration: --</span>
+            </div>
+            <div class="popup-narrative-section">
+              <h4>Narrative Summary</h4>
+              <p id="maxModalDescription" class="event-description-box" style="border-left: 3px solid var(--primary-accent); background: var(--bg-subtle);">Description</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
 
     <!-- Main orchestration script -->
     <script src="script.js"></script>
