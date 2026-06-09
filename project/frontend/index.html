@@ -171,10 +171,28 @@
               </div>
             </div>
 
-            <div class="placeholder-box">
-              <div class="event-empty">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-bottom: 8px; opacity: 0.5;"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
-                Select an event from the timeline feed to inspect detailed telemetry and play the cropped event clip.
+            <div class="placeholder-box" style="display: flex; flex-direction: column; gap: 14px; height: 100%; justify-content: center;">
+              <div class="hud-diagnostic-grid" style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; width: 100%;">
+                <div class="hud-diagnostic-cell" style="padding: 10px; background: rgba(255,255,255,0.02); border: 1px solid var(--panel-border); border-radius: 8px; font-size: 11px;">
+                  <span style="color: var(--text-muted); display: block; text-transform: uppercase; font-size: 9px; font-weight: 700; letter-spacing: 0.05em;">System Status</span>
+                  <span style="color: var(--info-accent); font-weight: 700; display: flex; align-items: center; gap: 6px; margin-top: 4px;">
+                    <span style="width: 6px; height: 6px; background: var(--info-accent); border-radius: 50%; display: inline-block; box-shadow: 0 0 6px var(--info-glow);"></span>
+                    SCANNING_ACTIVE
+                  </span>
+                </div>
+                <div class="hud-diagnostic-cell" style="padding: 10px; background: rgba(255,255,255,0.02); border: 1px solid var(--panel-border); border-radius: 8px; font-size: 11px;">
+                  <span style="color: var(--text-muted); display: block; text-transform: uppercase; font-size: 9px; font-weight: 700; letter-spacing: 0.05em;">GPU Load</span>
+                  <span style="color: var(--primary-accent); font-weight: 700; display: block; margin-top: 4px;">42.8%</span>
+                </div>
+                <div class="hud-diagnostic-cell" style="padding: 10px; background: rgba(255,255,255,0.02); border: 1px solid var(--panel-border); border-radius: 8px; font-size: 11px;">
+                  <span style="color: var(--text-muted); display: block; text-transform: uppercase; font-size: 9px; font-weight: 700; letter-spacing: 0.05em;">Model Config</span>
+                  <span style="color: var(--warning-accent); font-weight: 700; display: block; margin-top: 4px;">YOLOv8s CrowdHuman</span>
+                </div>
+              </div>
+              <div class="event-empty" style="flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; border: 1px dashed rgba(255, 255, 255, 0.06); border-radius: 8px; padding: 16px;">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-bottom: 8px; opacity: 0.5; color: var(--primary-accent);"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+                <span style="font-weight: 600; color: var(--text-main); font-size: 13px; display: block; margin-bottom: 4px;">AI Surveillance Telemetry Standby</span>
+                <span style="font-size: 11px; color: var(--text-muted); max-width: 320px; display: block; line-height: 1.4;">Select an event from the timeline feed to inspect detailed visual diagnostics and play the cropped event segment.</span>
               </div>
             </div>
           </div>
