@@ -41,7 +41,7 @@ def describe_scene(frame_path: str, reasons: List[str]) -> Dict:
             ],
             "stream": False,
         }
-        resp = requests.post(f"{OLLAMA_URL}/api/chat", json=payload, timeout=25)
+        resp = requests.post(f"{OLLAMA_URL}/api/chat", json=payload, timeout=240)
         resp.raise_for_status()
         message = resp.json().get("message", {}).get("content", "")
         if not message:

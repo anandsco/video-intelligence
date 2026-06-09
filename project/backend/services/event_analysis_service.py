@@ -222,6 +222,12 @@ def _sample_frames(video_path: Path, start: float, end: float, sample_count: int
         ok, frame = capture.read()
         if not ok:
             continue
+        # Resize to max width 768 to optimize network payload and speed up Ollama VLM processing
+        h, w = frame.shape[:2]
+        if w > 768:
+            new_w = 768
+            new_h = int(h * (768 / w))
+            frame = cv2.resize(frame, (new_w, new_h), interpolation=cv2.INTER_AREA)
         out_path = ANALYSIS_CLIP_DIR / f"sample_{start_frame}_{index}.jpg"
         cv2.imwrite(str(out_path), frame)
         frame_paths.append(out_path)
@@ -248,9 +254,15 @@ def _sample_full_video_frames(video_path: Path, max_samples: int = 20) -> List[P
             continue
         timestamp_sec = frame_no / fps
         time_text = _timestamp(timestamp_sec).split(".")[0]
-        (w, h), _ = cv2.getTextSize(time_text, cv2.FONT_HERSHEY_SIMPLEX, 0.8, 2)
+        (w, h) = cv2.getTextSize(time_text, cv2.FONT_HERSHEY_SIMPLEX, 0.8, 2)[0]
         cv2.rectangle(frame, (10, 10), (15 + w, 25 + h), (0, 0, 0), -1)
         cv2.putText(frame, time_text, (12, 18 + h), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (255, 255, 255), 2, cv2.LINE_AA)
+        # Resize to max width 768 to optimize network payload and speed up Ollama VLM processing
+        h_f, w_f = frame.shape[:2]
+        if w_f > 768:
+            new_w = 768
+            new_h = int(h_f * (768 / w_f))
+            frame = cv2.resize(frame, (new_w, new_h), interpolation=cv2.INTER_AREA)
         out_path = ANALYSIS_CLIP_DIR / f"full_sample_{frame_no}_{i}.jpg"
         cv2.imwrite(str(out_path), frame)
         frame_paths.append(out_path)
