@@ -81,17 +81,16 @@ def describe_event_frames(frame_paths: Iterable[Path], prompt: str = PROMPT) -> 
         return "A surveillance event was detected."
 
     try:
-        import numpy as np
-        # Sample at most 3 frames to keep the Ollama processing very fast
-        if len(frame_paths) > 3:
-            indices = np.linspace(0, len(frame_paths) - 1, num=3, dtype=int)
-            sampled_subset = [frame_paths[idx] for idx in indices]
+        # Select the middle frame for optimal action coverage (compatible with Ollama's single-image constraint)
+        if len(frame_paths) > 0:
+            mid_idx = len(frame_paths) // 2
+            sampled_subset = [frame_paths[mid_idx]]
         else:
             sampled_subset = frame_paths
         description = _call_ollama(sampled_subset, prompt)
         return description or "A surveillance event was detected."
-    except Exception:
-        logger.warning("Llama vision request failed; returning fallback description")
+    except Exception as exc:
+        logger.warning("Llama vision request failed; returning fallback description: %s", exc, exc_info=True)
         return "A surveillance event was detected, but automated vision description was unavailable."
 
 
