@@ -437,6 +437,83 @@ def _is_negated(text: str, keyword: str) -> bool:
     return any(neg in context for neg in negations)
 
 
+def _merge_duplicate_events(events: List[SurveillanceEvent], max_gap_sec: float = 8.0) -> List[SurveillanceEvent]:
+    if not events:
+        return []
+        
+    sorted_events = sorted(events, key=lambda e: _parse_timestamp(e.start_time))
+    merged: List[SurveillanceEvent] = []
+    
+    for evt in sorted_events:
+        if not merged:
+            merged.append(evt)
+            continue
+            
+        parent = None
+        for prev in reversed(merged):
+            # Check if event types are similar or identical
+            same_type = (prev.event == evt.event)
+            # Check if both are fight/altercation related
+            fight_kws = ["fight", "altercation", "struggle", "brawl", "assault", "clash", "shoving", "hitting"]
+            is_prev_fight = any(kw in (prev.event or "").lower() or kw in (prev.description or "").lower() for kw in fight_kws)
+            is_evt_fight = any(kw in (evt.event or "").lower() or kw in (evt.description or "").lower() for kw in fight_kws)
+            both_fight = is_prev_fight and is_evt_fight
+            
+            # Check if descriptions are highly similar
+            desc_similar = False
+            if prev.description and evt.description:
+                d1 = prev.description.strip().lower()
+                d2 = evt.description.strip().lower()
+                desc_similar = (d1 == d2 or d1 in d2 or d2 in d1 or d1[:25] == d2[:25])
+            
+            if same_type or both_fight or desc_similar:
+                prev_end = _parse_timestamp(prev.end_time)
+                evt_start = _parse_timestamp(evt.start_time)
+                # Use a larger gap limit (12s) if both are fight events to stitch them together
+                gap_limit = 12.0 if both_fight else max_gap_sec
+                if evt_start <= prev_end + gap_limit or desc_similar:
+                    parent = prev
+                    break
+                    
+        if parent:
+            p_start = _parse_timestamp(parent.start_time)
+            p_end = _parse_timestamp(parent.end_time)
+            e_start = _parse_timestamp(evt.start_time)
+            e_end = _parse_timestamp(evt.end_time)
+            
+            parent.start_time = _timestamp(min(p_start, e_start))
+            parent.end_time = _timestamp(max(p_end, e_end))
+            parent.duration = int(round(max(0.5, max(p_end, e_end) - min(p_start, e_start))))
+            
+            if not parent.description or "unavailable" in parent.description.lower():
+                parent.description = evt.description
+            elif evt.description and "unavailable" not in evt.description.lower() and evt.description not in parent.description:
+                # Deduplicate substrings during merge
+                if evt.description[:20] not in parent.description:
+                    parent.description = f"{parent.description} {evt.description}"
+                
+            if parent.person_id and evt.person_id:
+                p_ids = set(str(parent.person_id).replace(" & Person ", " & ").split(" & "))
+                e_ids = set(str(evt.person_id).replace(" & Person ", " & ").split(" & "))
+                all_ids = sorted([x.strip() for x in p_ids.union(e_ids) if x.strip()])
+                if all_ids:
+                    if len(all_ids) > 1:
+                        parent.person_id = f"{all_ids[0]} & Person " + " & Person ".join(str(x) for x in all_ids[1:])
+                    else:
+                        parent.person_id = all_ids[0]
+            elif evt.person_id:
+                parent.person_id = evt.person_id
+                
+            parent.people_count = max(parent.people_count or 0, evt.people_count or 0)
+        else:
+            merged.append(evt)
+            
+    for idx, evt in enumerate(merged):
+        evt.event_id = idx + 1
+        
+    return merged
+
+
 def analyze_video_events(
     video_id: str,
     filename: str,
@@ -462,8 +539,7 @@ def analyze_video_events(
     height = int(capture.get(cv2.CAP_PROP_FRAME_HEIGHT) or 1080)
     capture.release()
 
-    event_records: List[SurveillanceEvent] = []
-    seen_people: Dict[int, Dict[str, str | float]] = {}
+    temp_events: List[SurveillanceEvent] = []
     event_id = 1
 
     # 1. VLM-First Event Detection
@@ -530,17 +606,7 @@ def analyze_video_events(
                 people_count=len(involved_ids) if involved_ids else 0
             )
             
-            event_records.append(evt_obj)
-            store_analysis_event(video_id, evt_obj.to_dict())
-            
-            for pid in involved_ids:
-                seen_people.setdefault(pid, {
-                    "person_id": pid,
-                    "label": f"Person {pid}",
-                    "start_time": _timestamp(start_sec).split(".")[0],
-                    "end_time": _timestamp(end_sec).split(".")[0],
-                })
-                
+            temp_events.append(evt_obj)
             event_id += 1
             
     # 2. Fallback to Full YOLO Tracking if VLM failed or returned no events
@@ -834,20 +900,25 @@ def analyze_video_events(
                 
             event.clip_path = f"/analysis-clips/{clip_path.name}"
             event.description = detailed_desc.strip()
-            event_records.append(event)
-            store_analysis_event(video_id, event.to_dict())
-            if event.person_id is not None:
-                import re
-                matches = re.findall(r"\d+", str(event.person_id))
-                for num_str in matches:
-                    pid = int(num_str)
-                    seen_people.setdefault(pid, {
-                        "person_id": pid,
-                        "label": f"Person {pid}",
-                        "start_time": event.start_time,
-                        "end_time": event.end_time,
-                    })
+            temp_events.append(event)
             event_id += 1
+
+    event_records = _merge_duplicate_events(temp_events)
+    
+    seen_people = {}
+    for event in event_records:
+        store_analysis_event(video_id, event.to_dict())
+        if event.person_id is not None:
+            import re
+            matches = re.findall(r"\d+", str(event.person_id))
+            for num_str in matches:
+                pid = int(num_str)
+                seen_people.setdefault(pid, {
+                    "person_id": pid,
+                    "label": f"Person {pid}",
+                    "start_time": event.start_time,
+                    "end_time": event.end_time,
+                })
 
     persons = list(seen_people.values())
     summary = _build_summary(event_records, persons)

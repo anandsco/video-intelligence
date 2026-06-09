@@ -3,20 +3,20 @@
    ========================================== */
 :root {
   /* Premium Deep Dark Space Theme (Default) */
-  --bg-color: #080914;
-  --panel-bg: rgba(20, 24, 46, 0.7);
-  --panel-border: rgba(124, 58, 237, 0.15);
-  --panel-shadow: 0 16px 48px rgba(0, 0, 0, 0.5);
+  --bg-color: #030712;
+  --panel-bg: rgba(10, 11, 22, 0.55);
+  --panel-border: rgba(139, 92, 246, 0.12);
+  --panel-shadow: 0 16px 48px rgba(0, 0, 0, 0.7);
   
   --text-main: #f8fafc;
   --text-muted: #94a3b8;
-  --text-inverse: #090a11;
+  --text-inverse: #030712;
   
   /* Primary Theme Accent - Velvet Violet & Glowing Indigo */
-  --primary-accent: #7c3aed; /* neon violet */
-  --primary-glow: rgba(124, 58, 237, 0.45);
-  --primary-hover: #6d28d9;
-  --primary-bg-tint: rgba(124, 58, 237, 0.15);
+  --primary-accent: #8b5cf6; /* glowing violet */
+  --primary-glow: rgba(139, 92, 246, 0.45);
+  --primary-hover: #7c3aed;
+  --primary-bg-tint: rgba(139, 92, 246, 0.12);
   
   /* Warning & Alerts Accent */
   --danger-accent: #f43f5e; /* soft vibrant rose */
@@ -25,36 +25,41 @@
   --danger-bg-tint: rgba(244, 63, 94, 0.12);
   --danger-border: rgba(244, 63, 94, 0.35);
   
-  /* Blue Accent for Brightness Timelines */
-  --info-accent: #0ea5e9;
-  --info-glow: rgba(14, 165, 233, 0.4);
-  --info-bg-tint: rgba(14, 165, 233, 0.15);
+  /* Amber Warning Accent */
+  --warning-accent: #fbbf24;
+  --warning-glow: rgba(251, 191, 36, 0.4);
+  --warning-bg-tint: rgba(251, 191, 36, 0.15);
+
+  /* Cyan Accent for Info / Timelines */
+  --info-accent: #06b6d4;
+  --info-glow: rgba(6, 182, 212, 0.4);
+  --info-bg-tint: rgba(6, 182, 212, 0.15);
   
   --font-display: 'Outfit', 'Plus Jakarta Sans', sans-serif;
   --font-sans: 'Plus Jakarta Sans', 'Segoe UI', system-ui, sans-serif;
 
   /* Theme-adaptive solid colors and transparency */
-  --bg-subtle: rgba(255, 255, 255, 0.04);
-  --bg-track: rgba(255, 255, 255, 0.08);
-  --chart-bg: rgba(255, 255, 255, 0.02);
-  --glass-bg: rgba(255, 255, 255, 0.05);
+  --bg-subtle: rgba(255, 255, 255, 0.03);
+  --bg-track: rgba(255, 255, 255, 0.06);
+  --chart-bg: rgba(0, 0, 0, 0.3);
+  --glass-bg: rgba(255, 255, 255, 0.04);
 }
 
 /* Premium Light Theme Override */
 .light-theme {
-  --bg-color: #f1f5f9;
-  --panel-bg: rgba(255, 255, 255, 0.75);
-  --panel-border: rgba(124, 58, 237, 0.12);
-  --panel-shadow: 0 12px 32px rgba(31, 38, 70, 0.06);
+  --bg-color: #f8fafc;
+  --panel-bg: rgba(255, 255, 255, 0.8);
+  --panel-border: rgba(139, 92, 246, 0.15);
+  --panel-shadow: 0 12px 32px rgba(31, 38, 70, 0.08);
   
   --text-main: #0f172a;
   --text-muted: #64748b;
   --text-inverse: #ffffff;
   
-  --primary-accent: #6d28d9;
-  --primary-glow: rgba(109, 40, 217, 0.25);
-  --primary-hover: #5b21b6;
-  --primary-bg-tint: rgba(109, 40, 217, 0.08);
+  --primary-accent: #7c3aed;
+  --primary-glow: rgba(124, 58, 237, 0.25);
+  --primary-hover: #6d28d9;
+  --primary-bg-tint: rgba(124, 58, 237, 0.08);
   
   --danger-accent: #e11d48;
   --danger-glow: rgba(225, 29, 72, 0.35);
@@ -62,15 +67,19 @@
   --danger-bg-tint: rgba(225, 29, 72, 0.08);
   --danger-border: rgba(225, 29, 72, 0.25);
   
-  --info-accent: #0284c7;
-  --info-glow: rgba(2, 132, 199, 0.25);
-  --info-bg-tint: rgba(2, 132, 199, 0.08);
+  --warning-accent: #d97706;
+  --warning-glow: rgba(217, 119, 6, 0.3);
+  --warning-bg-tint: rgba(217, 119, 6, 0.08);
+
+  --info-accent: #0891b2;
+  --info-glow: rgba(8, 145, 178, 0.25);
+  --info-bg-tint: rgba(8, 145, 178, 0.08);
 
   /* Light theme solid colors and transparency */
   --bg-subtle: rgba(0, 0, 0, 0.02);
-  --bg-track: rgba(0, 0, 0, 0.06);
-  --chart-bg: rgba(0, 0, 0, 0.01);
-  --glass-bg: rgba(0, 0, 0, 0.03);
+  --bg-track: rgba(0, 0, 0, 0.05);
+  --chart-bg: rgba(255, 255, 255, 0.9);
+  --glass-bg: rgba(0, 0, 0, 0.02);
 }
 
 /* ==========================================
@@ -84,7 +93,10 @@
 
 body {
   font-family: var(--font-sans);
-  background: var(--bg-color);
+  background: radial-gradient(circle at 90% 10%, rgba(139, 92, 246, 0.12), transparent 45%),
+              radial-gradient(circle at 10% 90%, rgba(244, 63, 94, 0.08), transparent 45%),
+              radial-gradient(circle at 50% 50%, rgba(6, 182, 212, 0.05), transparent 50%),
+              var(--bg-color);
   color: var(--text-main);
   min-height: 100vh;
   overflow-x: hidden;
@@ -2210,4 +2222,59 @@ input[type="checkbox"]:checked + .checkbox-custom::after {
   border-radius: 10px;
   margin: 0;
   white-space: pre-wrap;
+}
+
+/* Premium Collapsible Summary Card Accordion */
+.analysis-summary-card.collapsible-summary {
+  margin-top: 20px;
+  background: var(--panel-bg);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid var(--panel-border);
+  border-radius: 16px;
+  box-shadow: var(--panel-shadow);
+  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  overflow: hidden;
+}
+
+.analysis-summary-card.collapsible-summary.collapsed {
+  background: rgba(10, 11, 22, 0.35);
+  border-color: rgba(255, 255, 255, 0.04);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.25);
+}
+
+.summary-header-row:hover .summary-eyebrow {
+  color: var(--primary-accent) !important;
+  text-shadow: 0 0 8px var(--primary-glow);
+}
+
+.summary-header-row:hover .summary-chevron {
+  color: var(--primary-accent);
+}
+
+.summary-max-btn:hover {
+  background: var(--primary-bg-tint) !important;
+  color: var(--primary-accent) !important;
+  box-shadow: 0 0 8px var(--primary-glow);
+}
+
+.summary-gauge-widget:hover {
+  border-color: var(--primary-accent) !important;
+  background: rgba(139, 92, 246, 0.08) !important;
+}
+
+.summary-gauge-widget.threat-critical {
+  border-left: 3px solid var(--danger-accent) !important;
+  box-shadow: inset 3px 0 0 rgba(244, 63, 94, 0.1);
+}
+.summary-gauge-widget.threat-high {
+  border-left: 3px solid var(--warning-accent) !important;
+  box-shadow: inset 3px 0 0 rgba(251, 191, 36, 0.1);
+}
+.summary-gauge-widget.threat-medium {
+  border-left: 3px solid var(--info-accent) !important;
+  box-shadow: inset 3px 0 0 rgba(6, 182, 212, 0.1);
+}
+.summary-gauge-widget.threat-low {
+  border-left: 3px solid #22c55e !important;
 }

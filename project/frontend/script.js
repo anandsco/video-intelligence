@@ -1692,96 +1692,146 @@ function renderAnalysisSummary(events, people) {
   }
 
   const { subjectBarsHtml, svgTimeline } = renderSvgCharts(currentAnalysisEvents, people, durationSec);
-
   const fullNarrative = buildNarrativeParagraph(currentAnalysisEvents, people);
-  const firstSentenceEnd = fullNarrative.indexOf(". ");
-  const conciseNarrative = firstSentenceEnd !== -1 ? fullNarrative.substring(0, firstSentenceEnd + 1) : fullNarrative;
 
   const card = document.createElement("div");
-  card.className = "analysis-summary-card";
+  card.className = "analysis-summary-card collapsible-summary collapsed";
   card.id = "analysisSummaryCard";
   card.innerHTML = `
-    <div class="summary-header">
-      <div>
-        <div class="summary-eyebrow">Analysis Summary (All Events Combined)</div>
-        <h3>${buildSummaryLead(currentAnalysisEvents, people)}</h3>
+    <div class="summary-header-row" style="cursor: pointer; display: flex; justify-content: space-between; align-items: center; padding-bottom: 12px; border-bottom: 1px solid var(--panel-border);">
+      <div style="display: flex; align-items: center; gap: 8px;">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="color: var(--primary-accent);"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
+        <span class="summary-eyebrow" style="font-size: 11px; font-weight: 700; color: var(--primary-accent); text-transform: uppercase; letter-spacing: 0.05em;">All Events Summary</span>
       </div>
-      <div class="summary-pill">${eventTypes.join(" • ") || "No events"}</div>
+      <div style="display: flex; align-items: center; gap: 8px;">
+        <button class="summary-max-btn" title="Open Full Screen Report" style="background: transparent; border: none; padding: 4px; border-radius: 6px; color: var(--text-muted); cursor: pointer; display: flex; align-items: center; justify-content: center; transition: all 0.2s;">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
+        </button>
+        <div class="summary-chevron" style="transition: transform 0.25s ease; color: var(--text-muted); display: flex; align-items: center;">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+        </div>
+      </div>
     </div>
     
-    <div class="summary-narrative-box" id="narrativeBoxContainer" style="cursor: pointer;">
-      <p class="narrative-text" id="summaryNarrativeText">${conciseNarrative}</p>
-      <button class="toggle-narrative-btn" id="toggleSummaryNarrative" style="background: none; border: none; color: var(--primary-accent); font-weight: 700; font-size: 11px; padding: 4px 0 0 0; cursor: pointer; display: block;">Read Full Summary</button>
-    </div>
-
-    <div class="summary-metrics-row">
-      <div class="summary-gauge-widget threat-${threatScore.toLowerCase()}">
-        <span class="widget-label">Threat Level</span>
-        <span class="widget-value" style="color: ${threatColor}; font-weight: 800;">${threatScore}</span>
+    <!-- Concise numbers row: Always visible! -->
+    <div class="summary-metrics-row" style="cursor: pointer; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 12px;">
+      <div class="summary-gauge-widget threat-${threatScore.toLowerCase()}" style="padding: 12px 6px; border-radius: 8px; text-align: center; border: 1px solid var(--panel-border); background: var(--chart-bg); transition: all 0.2s;">
+        <span class="widget-label" style="font-size: 9px; display: block; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em;">Threat</span>
+        <span class="widget-value" style="color: ${threatColor}; font-size: 14px; font-weight: 800; display: block; margin-top: 2px;">${threatScore}</span>
       </div>
-      <div class="summary-gauge-widget">
-        <span class="widget-label">Incident Density</span>
-        <span class="widget-value">${((totalEvents / Math.max(1, durationSec)) * 60).toFixed(1)} /min</span>
+      <div class="summary-gauge-widget" style="padding: 12px 6px; border-radius: 8px; text-align: center; border: 1px solid var(--panel-border); background: var(--chart-bg); transition: all 0.2s;">
+        <span class="widget-label" style="font-size: 9px; display: block; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em;">Density</span>
+        <span class="widget-value" style="font-size: 14px; font-weight: 700; display: block; margin-top: 2px; color: var(--text-main);">${((totalEvents / Math.max(1, durationSec)) * 60).toFixed(1)} /min</span>
       </div>
-      <div class="summary-gauge-widget">
-        <span class="widget-label">Total Subjects</span>
-        <span class="widget-value">${totalPeople} Tracked</span>
+      <div class="summary-gauge-widget" style="padding: 12px 6px; border-radius: 8px; text-align: center; border: 1px solid var(--panel-border); background: var(--chart-bg); transition: all 0.2s;">
+        <span class="widget-label" style="font-size: 9px; display: block; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em;">Subjects</span>
+        <span class="widget-value" style="font-size: 14px; font-weight: 700; display: block; margin-top: 2px; color: var(--text-main);">${totalPeople}</span>
       </div>
     </div>
 
-    <!-- Visual Graphs Row -->
-    <div class="summary-charts-row">
-      <div class="chart-col">
-        <span class="chart-title">Activity Timeline Trend</span>
-        <div class="chart-container">
-          ${svgTimeline}
+    <!-- Collapsible details container: Hidden/collapsed by default -->
+    <div class="summary-details-collapsible collapsed" style="max-height: 0; overflow: hidden; transition: max-height 0.25s ease-out; display: flex; flex-direction: column; gap: 14px;">
+      <div style="padding-top: 14px; display: flex; flex-direction: column; gap: 14px;">
+        <h3 class="summary-lead-text" style="font-size: 13px; font-weight: 600; color: var(--text-main); margin: 0; line-height: 1.4;">${buildSummaryLead(currentAnalysisEvents, people)}</h3>
+        
+        <div class="summary-subjects-box" style="font-size: 12px; color: var(--text-main); line-height: 1.5;">
+          <strong>Tracked subjects for review:</strong> ${people.map(p => personAliases[p.person_id] || p.label).join(", ") || "None"}
         </div>
-      </div>
-      <div class="chart-col">
-        <span class="chart-title">Subject Activity Share</span>
-        <div class="chart-container flex-col">
-          ${subjectBarsHtml}
+        
+        <div class="summary-narrative-box" style="padding: 12px; background: var(--bg-subtle); border-left: 3px solid var(--primary-accent); border-radius: 4px 8px 8px 4px; line-height: 1.5; margin: 0;">
+          <p class="narrative-text" style="font-size: 12px; color: var(--text-main); margin: 0; opacity: 0.9;">${fullNarrative}</p>
         </div>
-      </div>
-    </div>
 
-    <div class="summary-grid">
-      <div class="summary-item">
-        <span class="summary-label">First event</span>
-        <span class="summary-value">${firstEvent ? firstEvent.start_time : "--:--:--"}</span>
-      </div>
-      <div class="summary-item">
-        <span class="summary-label">Last event</span>
-        <span class="summary-value">${lastEvent ? lastEvent.end_time : "--:--:--"}</span>
-      </div>
-      <div class="summary-item">
-        <span class="summary-label">Key finding</span>
-        <span class="summary-value">${buildKeyFinding(currentAnalysisEvents, people)}</span>
+        <!-- Visual Graphs Row -->
+        <div class="summary-charts-row" style="display: flex; flex-direction: column; gap: 14px; margin-top: 4px; padding-top: 12px; border-top: 1px solid var(--panel-border);">
+          <div class="chart-col">
+            <span class="chart-title" style="font-size: 10px; font-weight: 700; text-transform: uppercase; color: var(--text-muted); display: block; margin-bottom: 6px;">Activity Timeline Trend</span>
+            <div class="chart-container" style="background: var(--chart-bg); padding: 8px; border-radius: 6px; border: 1px solid var(--panel-border);">
+              ${svgTimeline}
+            </div>
+          </div>
+          <div class="chart-col">
+            <span class="chart-title" style="font-size: 10px; font-weight: 700; text-transform: uppercase; color: var(--text-muted); display: block; margin-bottom: 6px;">Subject Activity Share</span>
+            <div class="chart-container flex-col" style="background: var(--chart-bg); padding: 8px; border-radius: 6px; border: 1px solid var(--panel-border); display: flex; flex-direction: column; gap: 6px;">
+              ${subjectBarsHtml}
+            </div>
+          </div>
+        </div>
+
+        <div class="summary-grid" style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; border-top: 1px solid var(--panel-border); padding-top: 12px;">
+          <div class="summary-item" style="display: flex; flex-direction: column; gap: 2px;">
+            <span class="summary-label" style="font-size: 9px; color: var(--text-muted); text-transform: uppercase;">First event</span>
+            <span class="summary-value" style="font-size: 12px; font-weight: 600; color: var(--text-main);">${firstEvent ? firstEvent.start_time : "--:--:--"}</span>
+          </div>
+          <div class="summary-item" style="display: flex; flex-direction: column; gap: 2px;">
+            <span class="summary-label" style="font-size: 9px; color: var(--text-muted); text-transform: uppercase;">Last event</span>
+            <span class="summary-value" style="font-size: 12px; font-weight: 600; color: var(--text-main);">${lastEvent ? lastEvent.end_time : "--:--:--"}</span>
+          </div>
+          <div class="summary-item" style="grid-column: span 2; display: flex; flex-direction: column; gap: 2px; margin-top: 4px;">
+            <span class="summary-label" style="font-size: 9px; color: var(--text-muted); text-transform: uppercase;">Key finding</span>
+            <span class="summary-key-finding" style="font-size: 12px; font-weight: 600; color: var(--text-main);">${buildKeyFinding(currentAnalysisEvents, people)}</span>
+          </div>
+        </div>
       </div>
     </div>
   `;
 
   dom.eventPanel.appendChild(card);
 
-  // Hook up concise/expand toggle
-  const narrativeBox = card.querySelector("#narrativeBoxContainer");
-  const narrativeText = card.querySelector("#summaryNarrativeText");
-  const toggleBtn = card.querySelector("#toggleSummaryNarrative");
+  // Hook up concise/expand accordion toggle
+  const summaryHeader = card.querySelector(".summary-header-row");
+  const summaryMetrics = card.querySelector(".summary-metrics-row");
+  const summaryCollapsible = card.querySelector(".summary-details-collapsible");
+  const summaryChevron = card.querySelector(".summary-chevron");
   
-  if (narrativeBox && narrativeText && toggleBtn && fullNarrative !== conciseNarrative) {
-    let expanded = false;
-    narrativeBox.addEventListener("click", (e) => {
-      expanded = !expanded;
-      if (expanded) {
-        narrativeText.textContent = fullNarrative;
-        toggleBtn.textContent = "Show Less";
-      } else {
-        narrativeText.textContent = conciseNarrative;
-        toggleBtn.textContent = "Read Full Summary";
+  const toggleAccordion = (e) => {
+    if (e.target.closest("button") || e.target.closest("a")) return;
+    const isCollapsed = summaryCollapsible.classList.contains("collapsed");
+    if (isCollapsed) {
+      summaryCollapsible.classList.remove("collapsed");
+      card.classList.remove("collapsed");
+      summaryCollapsible.style.maxHeight = summaryCollapsible.scrollHeight + 100 + "px";
+      if (summaryChevron) summaryChevron.style.transform = "rotate(180deg)";
+    } else {
+      summaryCollapsible.classList.add("collapsed");
+      card.classList.add("collapsed");
+      summaryCollapsible.style.maxHeight = "0";
+      if (summaryChevron) summaryChevron.style.transform = "rotate(0deg)";
+    }
+  };
+
+  if (summaryHeader && summaryCollapsible) {
+    summaryHeader.addEventListener("click", toggleAccordion);
+  }
+  if (summaryMetrics && summaryCollapsible) {
+    summaryMetrics.addEventListener("click", toggleAccordion);
+  }
+
+  // Maximize button click listener: triggers modal and populates it
+  const maxBtn = card.querySelector(".summary-max-btn");
+  if (maxBtn) {
+    maxBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const maximizeModal = document.getElementById("maximizeModal");
+      if (maximizeModal) {
+        dom.realVideoElement.pause();
+        isPlaying = false;
+        updatePlayStateUI();
+
+        document.getElementById("maxModalTitle").textContent = "Combined Video Analysis Report";
+        document.getElementById("maxModalTime").textContent = `Total Duration: ${durationSec} seconds`;
+        document.getElementById("maxModalDuration").textContent = `${totalEvents} events logged`;
+        document.getElementById("maxModalDescription").textContent = fullNarrative;
+        
+        const maxVideo = document.getElementById("maxModalVideo");
+        const activeVideo = VIDEOS_DATABASE[activeVideoId];
+        maxVideo.src = activeVideo ? activeVideo.url : "";
+        maxVideo.load();
+        
+        populatePopupAnalysisSummary();
+        maximizeModal.classList.remove("hidden");
       }
     });
-  } else if (fullNarrative === conciseNarrative && toggleBtn) {
-    toggleBtn.remove();
   }
 }
 
@@ -2133,11 +2183,11 @@ function updateRenderedEventDescriptions() {
 function updateSummaryCard() {
   const summaryCard = document.getElementById("analysisSummaryCard");
   if (!summaryCard) return;
-  const title = summaryCard.querySelector(".summary-header h3");
-  const key = summaryCard.querySelector(".summary-value");
+  const leadEl = summaryCard.querySelector(".summary-lead-text");
+  const keyFindingEl = summaryCard.querySelector(".summary-key-finding");
   const people = (VIDEOS_DATABASE[activeVideoId]?.analysisResult?.persons || []);
-  if (title) title.textContent = buildSummaryLead(currentAnalysisEvents, people);
-  if (key) key.textContent = buildKeyFinding(currentAnalysisEvents, people);
+  if (leadEl) leadEl.textContent = buildSummaryLead(currentAnalysisEvents, people);
+  if (keyFindingEl) keyFindingEl.textContent = buildKeyFinding(currentAnalysisEvents, people);
 }
 
 function openEventModal(event) {
