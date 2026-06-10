@@ -2674,3 +2674,8 @@ body.light-theme #popupMetricsRow .summary-gauge-widget .widget-value {
   transform: rotate(180deg);
 }
 
+/* Hide custom controls overlay as native browser controls are used */
+.player-controls {
+  display: none !important;
+}
+

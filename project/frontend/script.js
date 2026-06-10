@@ -178,7 +178,7 @@ document.addEventListener("DOMContentLoaded", () => {
   renderFilesList();
   setupInitialStandbyState();
   setupEventListeners();
-  startCanvasLoop();
+  // startCanvasLoop(); // Disabled to prevent manual JS timer conflicting with native HTML5 video player controls
 });
 
 function setupInitialStandbyState() {
@@ -242,8 +242,17 @@ function setupInitialStandbyState() {
 function setupEventListeners() {
   // Play/Pause Action
   dom.playPauseBtn.addEventListener("click", togglePlay);
-  dom.realVideoElement.addEventListener("click", togglePlay);
   dom.realVideoElement.style.cursor = "pointer";
+
+  // Sync playback state when native controls are used
+  dom.realVideoElement.addEventListener("play", () => {
+    isPlaying = true;
+    updatePlayStateUI();
+  });
+  dom.realVideoElement.addEventListener("pause", () => {
+    isPlaying = false;
+    updatePlayStateUI();
+  });
   
   // Scrubber Dragging
   dom.scrubber.addEventListener("input", (e) => {
@@ -439,10 +448,10 @@ function setupEventListeners() {
     loadTabContent();
   });
 
-  // Sync back hidden video playback
+  // Sync back video playback
   dom.realVideoElement.addEventListener("timeupdate", () => {
     const video = VIDEOS_DATABASE[activeVideoId];
-    if (video && isPlaying) {
+    if (video) {
       currentTime = dom.realVideoElement.currentTime;
       updateTimeUI(video);
     }

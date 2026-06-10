@@ -105,8 +105,8 @@
               <div class="progress-text" id="analysisProgressText">Waiting for analysis</div>
             </div>
             <div class="video-container">
-              <!-- Hidden real video element to drive video frames -->
-              <video id="realVideoElement" class="analysis-video" preload="auto" crossorigin="anonymous" playsinline></video>
+              <!-- Real video element using native controls -->
+              <video id="realVideoElement" class="analysis-video" preload="auto" crossorigin="anonymous" playsinline controls></video>
               
               <canvas id="mockVideoCanvas" width="480" height="600" class="mock-video-canvas hidden"></canvas>
               
