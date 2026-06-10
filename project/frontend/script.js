@@ -615,7 +615,7 @@ function loadVideo(videoId) {
     dom.realVideoElement.src = video.fileBlobUrl;
     dom.realVideoElement.load();
     dom.realVideoElement.playbackRate = playbackRate;
-    dom.realVideoElement.controls = false;
+    dom.realVideoElement.controls = true;
   } else {
     dom.realVideoElement.src = "";
   }
@@ -2342,7 +2342,7 @@ function closeEventModal() {
   if (video && video.fileBlobUrl) {
     dom.realVideoElement.src = video.fileBlobUrl;
     dom.realVideoElement.load();
-    dom.realVideoElement.controls = false;
+    dom.realVideoElement.controls = true;
     dom.playbackStatusText.textContent = "Paused";
     const playIcon = document.getElementById("playIcon");
     const pauseIcon = document.getElementById("pauseIcon");

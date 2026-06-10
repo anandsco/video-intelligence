@@ -1,18 +1,20 @@
-# Core backend
+# Flask application dependencies (Existing)
 Flask==3.0.3
 flask-cors==4.0.1
 requests==2.32.3
 python-dotenv==1.0.1
 numpy==1.26.4
 opencv-python-headless==4.10.0.84
-
-# AI / CV modules
 ultralytics==8.2.77
 easyocr==1.7.1
 faiss-cpu==1.8.0.post1
-
-# Optional modules (pipeline gracefully falls back if missing)
-# face_recognition==1.3.0
-
-# Database drivers
 pymongo==4.7.2
+
+# FastAPI pipeline dependencies (New)
+fastapi==0.111.0
+uvicorn==0.30.1
+python-multipart==0.0.9
+pydantic==2.7.4
+
+# Testing dependencies
+pytest==8.2.2
