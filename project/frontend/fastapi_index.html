@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pi-Sense Event Studio: Video Intelligence GUI</title>
+    <!-- Outfit Font for premium typography, JetBrains Mono for logs -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/static/fastapi_style.css">
+</head>
+<body>
+    <div class="glow-bg"></div>
+
+    <header class="app-header">
+        <div class="header-logo">
+            <span class="logo-icon">✦</span>
+            <h1>Pi-Sense <span class="accent-text">Event Studio</span></h1>
+        </div>
+        <div class="header-status">
+            <span class="pulse-indicator status-idle"></span>
+            <span id="systemStatusText">Pipeline Idle</span>
+        </div>
+    </header>
+
+    <main class="dashboard-grid">
+        <!-- Control and Log Panel -->
+        <section class="panel-card left-panel">
+            <div class="panel-header">
+                <h2>Upload & Control</h2>
+                <p class="panel-subtitle">Upload surveillance footage to run event localization and captioning.</p>
+            </div>
+
+            <!-- Upload Area -->
+            <div class="upload-zone" id="dropZone">
+                <input type="file" id="fileInput" accept="video/*" style="display: none;">
+                <div class="upload-icon">⤓</div>
+                <div class="upload-text">
+                    <p class="main-text">Drag & drop video file here</p>
+                    <p class="or-text">or <span class="browse-link">browse files</span></p>
+                </div>
+                <div class="file-info" id="selectedFileInfo">
+                    <span class="file-name"></span>
+                    <button class="remove-file-btn" id="removeFileBtn">×</button>
+                </div>
+            </div>
+
+            <button class="btn btn-primary" id="analyzeBtn" disabled>
+                <span>Run Analysis Pipeline</span>
+                <span class="btn-glow"></span>
+            </button>
+
+            <!-- Active Job Tracker -->
+            <div class="tracker-section hidden" id="jobTracker">
+                <div class="tracker-header">
+                    <h3>Active Job ID: <span class="code-text" id="activeJobId">-</span></h3>
+                    <span class="badge badge-queued" id="jobStatusBadge">Queued</span>
+                </div>
+                
+                <!-- Progress bar -->
+                <div class="progress-bar-container">
+                    <div class="progress-bar-fill" id="progressBarFill" style="width: 0%;"></div>
+                </div>
+            </div>
+
+            <!-- Console Log Panel -->
+            <div class="console-panel">
+                <div class="console-header">
+                    <span>Pipeline Console Logs</span>
+                    <span class="console-status" id="consoleStatusText">Waiting for input...</span>
+                </div>
+                <div class="console-logs" id="consoleLogs">
+                    <div class="log-line text-muted">[system] Ready. Please upload a video file to begin temporal action localization.</div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Timeline Results Panel -->
+        <section class="panel-card right-panel">
+            <div class="panel-header">
+                <h2>Detected Events Timeline</h2>
+                <p class="panel-subtitle">Dense localized segments ranked by importance with VLM generated descriptions.</p>
+            </div>
+
+            <div class="timeline-empty" id="timelineEmptyState">
+                <div class="empty-icon">🎬</div>
+                <p>No event timeline available yet.</p>
+                <p class="sub-text">Once analysis is complete, detected timeline clips will populate here.</p>
+            </div>
+
+            <div class="timeline-list hidden" id="timelineList">
+                <!-- Event cards will be dynamically injected here -->
+            </div>
+        </section>
+    </main>
+
+    <!-- Modal Popup for Video Player -->
+    <div class="modal-overlay hidden" id="videoModal">
+        <div class="modal-card">
+            <button class="close-modal-btn" id="closeModalBtn">×</button>
+            <div class="modal-grid">
+                <!-- Video Section -->
+                <div class="modal-video-container">
+                    <video id="modalVideoPlayer" controls autoplay>
+                        <source src="" type="video/mp4">
+                        Your browser does not support the video tag.
+                    </video>
+                </div>
+
+                <!-- Info Details Section -->
+                <div class="modal-info-container">
+                    <div class="modal-info-header">
+                        <span class="badge badge-accent" id="modalEventId">evt_001</span>
+                        <h3 id="modalEventTitle">Event Clip Summary</h3>
+                    </div>
+                    
+                    <div class="meta-grid">
+                        <div class="meta-item">
+                            <span class="meta-label">Start Time</span>
+                            <span class="meta-val" id="modalStartTime">00:00:00</span>
+                        </div>
+                        <div class="meta-item">
+                            <span class="meta-label">Duration</span>
+                            <span class="meta-val" id="modalDuration">0.0s</span>
+                        </div>
+                        <div class="meta-item">
+                            <span class="meta-label">Importance</span>
+                            <span class="meta-val highlight-emerald" id="modalImportance">0.00</span>
+                        </div>
+                    </div>
+
+                    <div class="caption-container">
+                        <h4>VLM Scene Caption</h4>
+                        <p class="caption-text" id="modalCaption">Generating description...</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="/static/fastapi_script.js"></script>
+</body>
+</html>

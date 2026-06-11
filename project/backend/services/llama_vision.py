@@ -69,7 +69,7 @@ def _call_ollama(frame_paths: list[Path], prompt: str = PROMPT) -> str:
         ],
         "stream": False,
     }
-    response = requests.post(f"{OLLAMA_URL}/api/chat", json=payload, timeout=240)
+    response = requests.post(f"{OLLAMA_URL}/api/chat", json=payload, timeout=30)
     response.raise_for_status()
     data = response.json()
     return data.get("message", {}).get("content", "").strip()
@@ -112,7 +112,7 @@ def detect_events_from_video(frame_paths: Iterable[Path]) -> list[dict]:
         "stream": False,
     }
     try:
-        response = requests.post(f"{OLLAMA_URL}/api/chat", json=payload, timeout=240)
+        response = requests.post(f"{OLLAMA_URL}/api/chat", json=payload, timeout=30)
         response.raise_for_status()
         data = response.json()
         content = data.get("message", {}).get("content", "").strip()

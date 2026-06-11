@@ -44,8 +44,8 @@ def create_event_clip(source_path: Path, output_path: Path, start_seconds: float
         ]
         
     try:
-        subprocess.run(command, check=True, capture_output=True)
-    except subprocess.CalledProcessError:
+        subprocess.run(command, check=True, capture_output=True, stdin=subprocess.DEVNULL, timeout=60)
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
         fallback = [
             "ffmpeg",
             "-y",
@@ -63,5 +63,8 @@ def create_event_clip(source_path: Path, output_path: Path, start_seconds: float
             "aac",
             str(output_path),
         ]
-        subprocess.run(fallback, check=True, capture_output=True)
+        try:
+            subprocess.run(fallback, check=True, capture_output=True, stdin=subprocess.DEVNULL, timeout=60)
+        except Exception:
+            pass
 
