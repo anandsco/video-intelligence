@@ -44,6 +44,7 @@ def create_app() -> Flask:
     publisher = EventPublisher()
     app.config["LATEST_SUMMARY_PATH"] = None
     app.config["LATEST_VIDEO_PATH"] = None
+    app.config["LATEST_RESULT"] = None
 
     @app.get("/")
     def index() -> str:
@@ -65,9 +66,10 @@ def create_app() -> Flask:
         annotated_video_path = outputs / f"{video_path.stem}_annotated.mp4"
         app.config["LATEST_SUMMARY_PATH"] = str(summary_path)
         app.config["LATEST_VIDEO_PATH"] = str(annotated_video_path)
+        app.config["LATEST_RESULT"] = {"status": "processing", "video": str(video_path), "summary": str(summary_path), "output_video": str(annotated_video_path)}
         threading.Thread(
             target=_process_video,
-            args=(str(video_path), str(summary_path), str(annotated_video_path), settings, publisher),
+            args=(app, str(video_path), str(summary_path), str(annotated_video_path), settings, publisher),
             daemon=True,
         ).start()
         return jsonify({"status": "processing", "video": str(video_path), "summary": str(summary_path), "output_video": str(annotated_video_path)})
@@ -85,16 +87,22 @@ def create_app() -> Flask:
 
     @app.get("/api/summary/latest")
     def latest_summary():
+        latest_result = app.config.get("LATEST_RESULT")
         summary_path = app.config.get("LATEST_SUMMARY_PATH")
+        if latest_result and latest_result.get("status") in {"completed", "failed"}:
+            return jsonify(latest_result)
         if not summary_path:
             return jsonify({"error": "no summary requested yet"}), 404
         path = Path(summary_path)
-        if not path.exists():
-            return jsonify({"status": "processing", "summary": summary_path}), 202
-        try:
-            return send_file(path)
-        except FileNotFoundError:
-            return jsonify({"status": "processing", "summary": summary_path}), 202
+        if path.exists():
+            try:
+                with path.open("r", encoding="utf-8") as handle:
+                    payload = json.load(handle)
+                app.config["LATEST_RESULT"] = payload
+                return jsonify(payload)
+            except Exception:
+                return jsonify({"status": "processing", "summary": summary_path}), 202
+        return jsonify({"status": "processing", "summary": summary_path}), 202
 
     @app.get("/api/video/latest")
     def latest_video():
@@ -105,14 +113,14 @@ def create_app() -> Flask:
         if not path.exists():
             return jsonify({"status": "processing", "video": video_path}), 202
         try:
-            return send_file(path, mimetype="video/mp4", as_attachment=False)
+            return send_file(path.resolve(), mimetype="video/mp4", as_attachment=False, conditional=False)
         except FileNotFoundError:
             return jsonify({"status": "processing", "video": video_path}), 202
 
     return app
 
 
-def _process_video(video_path: str, summary_path: str, annotated_video_path: str, settings: Settings, publisher: EventPublisher) -> None:
+def _process_video(app: Flask, video_path: str, summary_path: str, annotated_video_path: str, settings: Settings, publisher: EventPublisher) -> None:
     """Run the analytics pipeline against an uploaded video."""
 
     async def _runner() -> dict[str, Any]:
@@ -192,6 +200,8 @@ def _process_video(video_path: str, summary_path: str, annotated_video_path: str
     result = asyncio.run(_runner())
     logger.info("summary_write_start path=%s status=%s", summary_path, result.get("status"))
     asyncio.run(_write_summary(summary_path, result))
+    with app.app_context():
+        app.config["LATEST_RESULT"] = result
     logger.info("summary_write_complete path=%s", summary_path)
 
 
