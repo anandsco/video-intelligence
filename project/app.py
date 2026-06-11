@@ -181,6 +181,7 @@ def _process_video(app: Flask, video_path: str, summary_path: str, annotated_vid
             width = int(video_capture.get(cv2.CAP_PROP_FRAME_WIDTH) or 0)
             height = int(video_capture.get(cv2.CAP_PROP_FRAME_HEIGHT) or 0)
             video_writer = None
+            final_annotated_video_path = annotated_video_path
             if width <= 0 or height <= 0:
                 sample_ok, sample_frame = video_capture.read()
                 if not sample_ok:
@@ -189,11 +190,11 @@ def _process_video(app: Flask, video_path: str, summary_path: str, annotated_vid
                 video_capture.release()
                 video_capture = cv2.VideoCapture(video_path)
             fourcc = cv2.VideoWriter_fourcc(*"mp4v")
-            video_writer = cv2.VideoWriter(str(annotated_video_path), fourcc, fps, (width, height))
+            video_writer = cv2.VideoWriter(str(final_annotated_video_path), fourcc, fps, (width, height))
             if not video_writer.isOpened():
-                fallback_video_path = str(Path(annotated_video_path).with_suffix(".avi"))
+                fallback_video_path = str(Path(final_annotated_video_path).with_suffix(".avi"))
                 logger.info("video_writer_mp4_failed fallback=%s", fallback_video_path)
-                annotated_video_path = fallback_video_path
+                final_annotated_video_path = fallback_video_path
                 video_writer = cv2.VideoWriter(fallback_video_path, cv2.VideoWriter_fourcc(*"MJPG"), fps, (width, height))
             if not video_writer.isOpened():
                 raise RuntimeError("Unable to open annotated video writer")
@@ -223,7 +224,7 @@ def _process_video(app: Flask, video_path: str, summary_path: str, annotated_vid
                 "events": collected,
                 "status": "completed",
                 "frames_processed": frame_counter,
-                "output_video": annotated_video_path,
+                "output_video": final_annotated_video_path,
                 "highlight_clip": highlight_clip_path,
                 "event_counts": _build_event_counts(collected),
             }
@@ -234,7 +235,7 @@ def _process_video(app: Flask, video_path: str, summary_path: str, annotated_vid
                 logger.info("highlight_writer_fallback=%s", highlight_fallback)
                 _write_highlight_clip(video_path, highlight_fallback, result["key_incidents"])
                 highlight_clip_path = highlight_fallback
-            result["output_video_ready"] = Path(annotated_video_path).exists() and Path(annotated_video_path).stat().st_size >= 1024
+            result["output_video_ready"] = Path(final_annotated_video_path).exists() and Path(final_annotated_video_path).stat().st_size >= 1024
             result["highlight_clip_ready"] = Path(highlight_clip_path).exists() and Path(highlight_clip_path).stat().st_size >= 1024
             result["narrative"] = _build_narrative_summary(result)
             return result
