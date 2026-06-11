@@ -42,6 +42,10 @@ def create_app() -> Flask:
     def index() -> str:
         return render_template("index.html")
 
+    @app.get("/favicon.ico")
+    def favicon():
+        return ("", 204)
+
     @app.post("/api/upload")
     def upload_video():
         file = request.files.get("video")
@@ -83,26 +87,38 @@ def _process_video(video_path: str, summary_path: str, settings: Settings, publi
     """Run the analytics pipeline against an uploaded video."""
 
     async def _runner() -> dict[str, Any]:
-        capture = FrameCapture(video_path, settings.FRAME_SKIP)
-        detector = Detector(settings.YOLO_MODEL_PATH, settings.DETECTION_CONFIDENCE)
-        tracker = Tracker(settings.REID_EVERY_N_FRAMES)
-        incident_detector = IncidentDetector(settings.CAMERA_ID, settings.parsed_roi_zones(), settings.LOITER_SECONDS, settings.SURGE_VELOCITY_THRESHOLD, settings.FALL_COOLDOWN_SECONDS, settings.FIGHT_COOLDOWN_SECONDS)
-        snapshot = SnapshotSaver(settings.SNAPSHOT_DIR)
         db_writer = DBWriter(settings.MONGODB_URL, settings.MONGODB_DB)
         await db_writer.startup()
         await db_writer.start()
-        collected: list[dict[str, Any]] = []
-        async for frame_idx, frame in capture.frames():
-            detections = detector.detect(frame)
-            tracks = tracker.update(detections, frame, frame_idx)
-            events = [build_count_event(settings.CAMERA_ID, tracks, frame_idx), *incident_detector.analyze(tracks, frame_idx)]
-            for event in events:
-                event.snapshot_path = await snapshot.save(frame, event)
-                await publisher.publish(event)
-                await db_writer.enqueue(event)
-                collected.append(event.model_dump(mode="json"))
-        await db_writer.drain()
-        return {"events": collected}
+        try:
+            capture = FrameCapture(video_path, settings.FRAME_SKIP)
+            detector = Detector(settings.YOLO_MODEL_PATH, settings.DETECTION_CONFIDENCE)
+            tracker = Tracker(settings.REID_EVERY_N_FRAMES)
+            incident_detector = IncidentDetector(
+                settings.CAMERA_ID,
+                settings.parsed_roi_zones(),
+                settings.LOITER_SECONDS,
+                settings.SURGE_VELOCITY_THRESHOLD,
+                settings.FALL_COOLDOWN_SECONDS,
+                settings.FIGHT_COOLDOWN_SECONDS,
+            )
+            snapshot = SnapshotSaver(settings.SNAPSHOT_DIR)
+            collected: list[dict[str, Any]] = []
+            async for frame_idx, frame in capture.frames():
+                detections = detector.detect(frame)
+                tracks = tracker.update(detections, frame, frame_idx)
+                events = [build_count_event(settings.CAMERA_ID, tracks, frame_idx), *incident_detector.analyze(tracks, frame_idx)]
+                for event in events:
+                    event.snapshot_path = await snapshot.save(frame, event)
+                    await publisher.publish(event)
+                    await db_writer.enqueue(event)
+                    collected.append(event.model_dump(mode="json"))
+            return {"events": collected, "status": "completed"}
+        except Exception as exc:
+            error_payload = {"status": "failed", "error": str(exc), "video": video_path}
+            return error_payload
+        finally:
+            await db_writer.drain()
 
     result = asyncio.run(_runner())
     asyncio.run(_write_summary(summary_path, result))
