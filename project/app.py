@@ -11,6 +11,8 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+import cv2
+import numpy as np
 from flask import Flask, jsonify, render_template, request, send_file
 from werkzeug.utils import secure_filename
 import aiofiles
@@ -41,6 +43,7 @@ def create_app() -> Flask:
     outputs.mkdir(exist_ok=True)
     publisher = EventPublisher()
     app.config["LATEST_SUMMARY_PATH"] = None
+    app.config["LATEST_VIDEO_PATH"] = None
 
     @app.get("/")
     def index() -> str:
@@ -59,9 +62,15 @@ def create_app() -> Flask:
         video_path = uploads / filename
         file.save(video_path)
         summary_path = outputs / f"{video_path.stem}_summary.json"
+        annotated_video_path = outputs / f"{video_path.stem}_annotated.mp4"
         app.config["LATEST_SUMMARY_PATH"] = str(summary_path)
-        threading.Thread(target=_process_video, args=(str(video_path), str(summary_path), settings, publisher), daemon=True).start()
-        return jsonify({"status": "processing", "video": str(video_path), "summary": str(summary_path)})
+        app.config["LATEST_VIDEO_PATH"] = str(annotated_video_path)
+        threading.Thread(
+            target=_process_video,
+            args=(str(video_path), str(summary_path), str(annotated_video_path), settings, publisher),
+            daemon=True,
+        ).start()
+        return jsonify({"status": "processing", "video": str(video_path), "summary": str(summary_path), "output_video": str(annotated_video_path)})
 
     @app.get("/api/events")
     def events():
@@ -87,10 +96,23 @@ def create_app() -> Flask:
         except FileNotFoundError:
             return jsonify({"status": "processing", "summary": summary_path}), 202
 
+    @app.get("/api/video/latest")
+    def latest_video():
+        video_path = app.config.get("LATEST_VIDEO_PATH")
+        if not video_path:
+            return jsonify({"error": "no video requested yet"}), 404
+        path = Path(video_path)
+        if not path.exists():
+            return jsonify({"status": "processing", "video": video_path}), 202
+        try:
+            return send_file(path, mimetype="video/mp4", as_attachment=False)
+        except FileNotFoundError:
+            return jsonify({"status": "processing", "video": video_path}), 202
+
     return app
 
 
-def _process_video(video_path: str, summary_path: str, settings: Settings, publisher: EventPublisher) -> None:
+def _process_video(video_path: str, summary_path: str, annotated_video_path: str, settings: Settings, publisher: EventPublisher) -> None:
     """Run the analytics pipeline against an uploaded video."""
 
     async def _runner() -> dict[str, Any]:
@@ -115,6 +137,20 @@ def _process_video(video_path: str, summary_path: str, settings: Settings, publi
             snapshot = SnapshotSaver(settings.SNAPSHOT_DIR)
             collected: list[dict[str, Any]] = []
             frame_counter = 0
+            video_capture = cv2.VideoCapture(video_path)
+            fps = video_capture.get(cv2.CAP_PROP_FPS) or 25.0
+            width = int(video_capture.get(cv2.CAP_PROP_FRAME_WIDTH) or 0)
+            height = int(video_capture.get(cv2.CAP_PROP_FRAME_HEIGHT) or 0)
+            video_writer = None
+            if width <= 0 or height <= 0:
+                sample_ok, sample_frame = video_capture.read()
+                if not sample_ok:
+                    raise RuntimeError("Unable to read input video dimensions")
+                height, width = sample_frame.shape[:2]
+                video_capture.release()
+                video_capture = cv2.VideoCapture(video_path)
+            fourcc = cv2.VideoWriter_fourcc(*"mp4v")
+            video_writer = cv2.VideoWriter(str(annotated_video_path), fourcc, fps, (width, height))
             async for frame_idx, frame in capture.frames():
                 frame_counter += 1
                 if frame_counter == 1:
@@ -123,20 +159,33 @@ def _process_video(video_path: str, summary_path: str, settings: Settings, publi
                 logger.info("frame_processed frame_idx=%s detections=%s", frame_idx, len(detections))
                 tracks = tracker.update(detections, frame, frame_idx)
                 logger.info("tracks_updated frame_idx=%s tracks=%s", frame_idx, len(tracks))
-                events = [build_count_event(settings.CAMERA_ID, tracks, frame_idx), *incident_detector.analyze(tracks, frame_idx)]
+                incidents = incident_detector.analyze(tracks, frame_idx)
+                events = [build_count_event(settings.CAMERA_ID, tracks, frame_idx), *incidents]
                 logger.info("events_built frame_idx=%s events=%s", frame_idx, len(events))
+                annotated_frame = _annotate_frame(frame, detections, tracks, events)
+                video_writer.write(annotated_frame)
                 for event in events:
                     event.snapshot_path = await snapshot.save(frame, event)
                     await publisher.publish(event)
                     await db_writer.enqueue(event)
                     collected.append(event.model_dump(mode="json"))
             logger.info("job_completed frames=%s events=%s", frame_counter, len(collected))
-            return {"events": collected, "status": "completed", "frames_processed": frame_counter}
+            return {
+                "events": collected,
+                "status": "completed",
+                "frames_processed": frame_counter,
+                "output_video": annotated_video_path,
+                "event_counts": _build_event_counts(collected),
+            }
         except Exception as exc:
             logger.exception("job_failed video_path=%s", video_path)
             error_payload = {"status": "failed", "error": str(exc), "video": video_path}
             return error_payload
         finally:
+            if "video_writer" in locals() and video_writer is not None:
+                video_writer.release()
+            if "video_capture" in locals():
+                video_capture.release()
             await db_writer.drain()
             logger.info("db_drain_complete video_path=%s", video_path)
 
@@ -144,6 +193,44 @@ def _process_video(video_path: str, summary_path: str, settings: Settings, publi
     logger.info("summary_write_start path=%s status=%s", summary_path, result.get("status"))
     asyncio.run(_write_summary(summary_path, result))
     logger.info("summary_write_complete path=%s", summary_path)
+
+
+def _build_event_counts(events: list[dict[str, Any]]) -> dict[str, int]:
+    """Aggregate event counts by type."""
+
+    counts: dict[str, int] = {}
+    for event in events:
+        event_type = str(event.get("event_type", "unknown"))
+        counts[event_type] = counts.get(event_type, 0) + 1
+    return counts
+
+
+def _annotate_frame(frame: np.ndarray, detections: list[Any], tracks: list[Any], events: list[AnalyticsEvent]) -> np.ndarray:
+    """Draw detections, tracks, and event labels on a frame."""
+
+    annotated = frame.copy()
+    for detection in detections:
+        x1, y1, x2, y2 = map(int, detection.bbox)
+        cv2.rectangle(annotated, (x1, y1), (x2, y2), (0, 255, 0), 2)
+        cv2.putText(
+            annotated,
+            f"person {detection.confidence:.2f}",
+            (x1, max(20, y1 - 8)),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.5,
+            (0, 255, 0),
+            1,
+            cv2.LINE_AA,
+        )
+    overlay_lines = [
+        f"events: {', '.join(event.event_type.value for event in events)}" if events else "events: none",
+        f"tracks: {len(tracks)} detections: {len(detections)}",
+    ]
+    y = 28
+    for line in overlay_lines:
+        cv2.putText(annotated, line, (12, y), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2, cv2.LINE_AA)
+        y += 26
+    return annotated
 
 
 async def _write_summary(summary_path: str, result: dict[str, Any]) -> None:

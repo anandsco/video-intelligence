@@ -3,60 +3,227 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Video Analytics</title>
+    <title>Video Analytics Dashboard</title>
     <style>
-      body { font-family: Arial, sans-serif; margin: 0; background: #0b1220; color: #e5eefc; }
-      .wrap { max-width: 1000px; margin: 0 auto; padding: 24px; }
-      .card { background: #121a2b; border: 1px solid #24314d; border-radius: 16px; padding: 20px; margin-bottom: 16px; }
-      button { background: #4f8cff; border: 0; color: white; padding: 10px 16px; border-radius: 10px; cursor: pointer; }
-      input[type=file] { display: block; margin: 12px 0; }
-      pre { white-space: pre-wrap; word-break: break-word; }
-      .muted { color: #94a3b8; }
+      :root {
+        --bg: #07111f;
+        --panel: #0f1b2f;
+        --panel-2: #13233d;
+        --border: #223553;
+        --text: #eaf2ff;
+        --muted: #90a4c3;
+        --accent: #63a4ff;
+        --good: #2ecc71;
+        --warn: #f6c453;
+        --bad: #ff6b6b;
+      }
+      * { box-sizing: border-box; }
+      body { margin: 0; font-family: Inter, system-ui, Arial, sans-serif; background: radial-gradient(circle at top, #10203d 0%, var(--bg) 55%); color: var(--text); }
+      .shell { max-width: 1400px; margin: 0 auto; padding: 24px; }
+      .header { display: flex; justify-content: space-between; gap: 16px; align-items: center; margin-bottom: 20px; }
+      .title h1 { margin: 0 0 6px; font-size: 28px; }
+      .title p { margin: 0; color: var(--muted); }
+      .status { padding: 10px 14px; border-radius: 999px; background: rgba(99,164,255,.12); border: 1px solid rgba(99,164,255,.25); color: #dceaff; font-size: 13px; }
+      .grid { display: grid; grid-template-columns: 1.4fr .9fr; gap: 18px; }
+      .card { background: linear-gradient(180deg, rgba(19,35,61,.95), rgba(10,18,32,.95)); border: 1px solid var(--border); border-radius: 18px; padding: 18px; box-shadow: 0 18px 50px rgba(0,0,0,.24); }
+      .hero { display: grid; grid-template-columns: 1.3fr .7fr; gap: 18px; margin-bottom: 18px; }
+      .upload { display: grid; gap: 12px; }
+      input[type=file] { width: 100%; padding: 12px; background: var(--panel); border: 1px dashed var(--border); border-radius: 12px; color: var(--muted); }
+      button { border: 0; background: linear-gradient(135deg, #4f8cff, #66d1ff); color: white; padding: 12px 18px; border-radius: 12px; font-weight: 700; cursor: pointer; }
+      button:disabled { opacity: .65; cursor: not-allowed; }
+      .meta { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+      .metric { padding: 14px; border-radius: 14px; background: rgba(255,255,255,.03); border: 1px solid var(--border); }
+      .metric .label { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+      .metric .value { margin-top: 6px; font-size: 22px; font-weight: 800; }
+      .stage { display: flex; gap: 12px; flex-wrap: wrap; }
+      .pill { padding: 8px 12px; border-radius: 999px; background: rgba(255,255,255,.05); border: 1px solid var(--border); font-size: 12px; color: var(--muted); }
+      .pill.good { color: var(--good); border-color: rgba(46,204,113,.3); background: rgba(46,204,113,.08); }
+      .pill.warn { color: var(--warn); border-color: rgba(246,196,83,.3); background: rgba(246,196,83,.08); }
+      .pill.bad { color: var(--bad); border-color: rgba(255,107,107,.3); background: rgba(255,107,107,.08); }
+      video { width: 100%; border-radius: 14px; background: #000; border: 1px solid var(--border); }
+      .video-wrap { display: grid; gap: 10px; }
+      .section-title { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+      .section-title h2 { margin: 0; font-size: 18px; }
+      .section-title span { color: var(--muted); font-size: 13px; }
+      .events { display: grid; gap: 10px; max-height: 470px; overflow: auto; padding-right: 4px; }
+      .event { border: 1px solid var(--border); border-radius: 14px; background: rgba(255,255,255,.03); padding: 14px; display: grid; gap: 8px; }
+      .event-top { display: flex; justify-content: space-between; gap: 12px; align-items: center; }
+      .event-type { font-weight: 800; text-transform: capitalize; }
+      .event-time { color: var(--muted); font-size: 12px; }
+      .event-desc { color: #d5e1f7; font-size: 14px; line-height: 1.5; }
+      .chips { display: flex; gap: 8px; flex-wrap: wrap; }
+      .chip { padding: 5px 9px; border-radius: 999px; background: rgba(99,164,255,.12); color: #dceaff; font-size: 12px; border: 1px solid rgba(99,164,255,.22); }
+      .summary { display: grid; gap: 12px; }
+      pre { white-space: pre-wrap; word-break: break-word; margin: 0; color: #d9e5fb; background: rgba(0,0,0,.15); padding: 12px; border-radius: 12px; border: 1px solid var(--border); max-height: 340px; overflow: auto; }
+      .muted { color: var(--muted); }
+      @media (max-width: 1100px) {
+        .grid, .hero, .meta { grid-template-columns: 1fr; }
+      }
     </style>
   </head>
   <body>
-    <div class="wrap">
-      <div class="card">
-        <h1>Video Analytics Sandbox</h1>
-        <p class="muted">Upload a video to run detection, tracking, and incident rules.</p>
-        <input id="video" type="file" accept="video/*" />
-        <button onclick="upload()">Start Analysis</button>
-        <p id="status"></p>
+    <div class="shell">
+      <div class="header">
+        <div class="title">
+          <h1>Video Analytics Dashboard</h1>
+          <p>Upload a clip and review the annotated playback, event timeline, and summary.</p>
+        </div>
+        <div class="status" id="statusPill">Idle</div>
       </div>
-      <div class="card">
-        <h2>Recent Events</h2>
-        <pre id="events">No events yet.</pre>
+
+      <div class="hero">
+        <div class="card">
+          <div class="section-title">
+            <h2>Upload & Run</h2>
+            <span>Video file analysis mode</span>
+          </div>
+          <div class="upload">
+            <input id="video" type="file" accept="video/*" />
+            <div class="stage">
+              <button id="runBtn" onclick="upload()">Analyze Video</button>
+              <button id="refreshBtn" onclick="refreshAll()" style="background: linear-gradient(135deg, #263a61, #35527f);">Refresh Results</button>
+            </div>
+            <div class="muted" id="uploadInfo">Choose a local video file. The app will generate an annotated output video and structured event summary.</div>
+          </div>
+        </div>
+        <div class="card summary">
+          <div class="section-title">
+            <h2>Run Summary</h2>
+            <span>Overview metrics</span>
+          </div>
+          <div class="meta">
+            <div class="metric"><div class="label">Frames</div><div class="value" id="framesMetric">—</div></div>
+            <div class="metric"><div class="label">Events</div><div class="value" id="eventsMetric">—</div></div>
+            <div class="metric"><div class="label">Status</div><div class="value" id="statusMetric">—</div></div>
+            <div class="metric"><div class="label">Output</div><div class="value" id="outputMetric">—</div></div>
+          </div>
+          <pre id="summaryPretty">No analysis run yet.</pre>
+        </div>
       </div>
-      <div class="card">
-        <h2>Summary</h2>
-        <pre id="summary">Upload a video to generate a summary file.</pre>
+
+      <div class="grid">
+        <div class="card">
+          <div class="section-title">
+            <h2>Annotated Playback</h2>
+            <span>Generated output video</span>
+          </div>
+          <div class="video-wrap">
+            <video id="outputVideo" controls playsinline></video>
+            <div class="muted" id="videoHint">The annotated video will appear here once processing completes.</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="section-title">
+            <h2>Event Timeline</h2>
+            <span>Readable incident feed</span>
+          </div>
+          <div class="events" id="eventsList">
+            <div class="muted">No events yet.</div>
+          </div>
+        </div>
       </div>
     </div>
+
     <script>
+      let latestSummary = null;
+      let latestVideoUrl = null;
+
+      function setStatus(text, kind = "") {
+        const pill = document.getElementById("statusPill");
+        pill.textContent = text;
+        pill.className = `status ${kind}`.trim();
+      }
+
+      function prettyEventType(eventType) {
+        return String(eventType || "").replaceAll("_", " ");
+      }
+
+      function formatDescription(event) {
+        const metadata = event.metadata || {};
+        if (event.event_type === "crowd_count") return `${event.person_count} people visible in frame ${event.frame_index}.`;
+        if (event.event_type === "fall") return `Potential fall detected on track ${event.track_ids?.[0] ?? "—"}.`;
+        if (event.event_type === "fight") return `Aggression/fight detected between tracks ${event.track_ids?.join(" and ") ?? "—"}.`;
+        if (event.event_type === "crowd_surge") return `Crowd surge in ${event.roi_zone || "zone"} with ${event.person_count} people; mean velocity ${Number(metadata.mean_velocity || 0).toFixed(1)} px/frame.`;
+        if (event.event_type === "loitering") return `Loitering detected in ${event.roi_zone || "zone"} for ${Number(metadata.elapsed_seconds || 0).toFixed(1)} seconds.`;
+        return `Event detected on frame ${event.frame_index}.`;
+      }
+
+      function renderEvents(events) {
+        const list = document.getElementById("eventsList");
+        if (!events || !events.length) {
+          list.innerHTML = '<div class="muted">No events yet.</div>';
+          return;
+        }
+        list.innerHTML = events.map((event) => `
+          <div class="event">
+            <div class="event-top">
+              <div>
+                <div class="event-type">${prettyEventType(event.event_type)}</div>
+                <div class="event-time">Frame ${event.frame_index} · ${new Date(event.timestamp).toLocaleString()}</div>
+              </div>
+              <div class="pill">${event.confidence ? (event.confidence * 100).toFixed(0) + "%" : "—"}</div>
+            </div>
+            <div class="event-desc">${formatDescription(event)}</div>
+            <div class="chips">
+              <span class="chip">Camera: ${event.camera_id}</span>
+              <span class="chip">People: ${event.person_count}</span>
+              ${event.roi_zone ? `<span class="chip">Zone: ${event.roi_zone}</span>` : ""}
+              ${event.snapshot_path ? `<span class="chip">Snapshot saved</span>` : ""}
+            </div>
+          </div>
+        `).join("");
+      }
+
       async function loadSummary() {
         const response = await fetch("/api/summary/latest");
         const contentType = response.headers.get("content-type") || "";
         if (response.status === 404) {
-          document.getElementById("summary").textContent = "Upload a video to generate a summary file.";
+          latestSummary = null;
+          document.getElementById("summaryPretty").textContent = "Upload a video to generate a summary.";
+          document.getElementById("framesMetric").textContent = "—";
+          document.getElementById("eventsMetric").textContent = "—";
+          document.getElementById("statusMetric").textContent = "Idle";
+          document.getElementById("outputMetric").textContent = "—";
           return;
         }
         if (response.status === 202) {
           const payload = await response.json();
-          document.getElementById("summary").textContent = JSON.stringify(payload, null, 2);
-          return;
-        }
-        if (contentType.includes("application/json")) {
-          const data = await response.json();
-          document.getElementById("summary").textContent = JSON.stringify(data, null, 2);
+          setStatus("Processing", "warn");
+          document.getElementById("summaryPretty").textContent = JSON.stringify(payload, null, 2);
+          document.getElementById("statusMetric").textContent = "Processing";
           return;
         }
         const text = await response.text();
-        try {
-          const parsed = JSON.parse(text);
-          document.getElementById("summary").textContent = JSON.stringify(parsed, null, 2);
-        } catch {
-          document.getElementById("summary").textContent = text;
+        const data = contentType.includes("application/json") || text.trim().startsWith("{") ? JSON.parse(text) : { raw: text };
+        latestSummary = data;
+        const eventCount = (data.events || []).length;
+        document.getElementById("summaryPretty").textContent = JSON.stringify(data, null, 2);
+        document.getElementById("framesMetric").textContent = data.frames_processed ?? "—";
+        document.getElementById("eventsMetric").textContent = eventCount;
+        document.getElementById("statusMetric").textContent = String(data.status || "completed").toUpperCase();
+        document.getElementById("outputMetric").textContent = data.output_video ? "Ready" : "—";
+        setStatus(String(data.status || "Completed").replace(/^\w/, (m) => m.toUpperCase()), data.status === "failed" ? "bad" : "good");
+        renderEvents(data.events || []);
+        if (data.output_video && latestVideoUrl !== data.output_video) {
+          latestVideoUrl = data.output_video;
+          const video = document.getElementById("outputVideo");
+          video.src = "/api/video/latest?ts=" + Date.now();
+          document.getElementById("videoHint").textContent = "Play the annotated output video below.";
         }
+      }
+
+      async function loadLiveEvents() {
+        const response = await fetch("/api/events");
+        const events = await response.json();
+        if (!latestSummary || !latestSummary.events) {
+          renderEvents(events);
+        }
+      }
+
+      async function refreshAll() {
+        await loadSummary();
+        await loadLiveEvents();
       }
 
       async function upload() {
@@ -64,20 +231,20 @@
         if (!file) return;
         const form = new FormData();
         form.append("video", file);
-        document.getElementById("status").textContent = "Uploading...";
+        document.getElementById("runBtn").disabled = true;
+        setStatus("Uploading", "");
+        document.getElementById("uploadInfo").textContent = file.name;
         const response = await fetch("/api/upload", { method: "POST", body: form });
         const payload = await response.json();
-        document.getElementById("status").textContent = JSON.stringify(payload, null, 2);
-        await loadSummary();
+        document.getElementById("runBtn").disabled = false;
+        document.getElementById("uploadInfo").textContent = payload.status === "processing" ? "Processing started. The dashboard will refresh automatically." : "Upload complete.";
+        latestVideoUrl = null;
+        setStatus("Processing", "warn");
+        await refreshAll();
       }
-      async function poll() {
-        const response = await fetch("/api/events");
-        const data = await response.json();
-        document.getElementById("events").textContent = JSON.stringify(data, null, 2);
-        await loadSummary();
-      }
-      setInterval(poll, 3000);
-      poll();
+
+      setInterval(refreshAll, 3000);
+      refreshAll();
     </script>
   </body>
 </html>
