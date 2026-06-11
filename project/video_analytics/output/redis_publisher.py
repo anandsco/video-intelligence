@@ -26,4 +26,9 @@ class EventPublisher:
 
         return list(self._queue)
 
+    async def clear(self) -> None:
+        """Remove recent events from the in-memory queue."""
+
+        async with self._lock:
+            self._queue.clear()
 

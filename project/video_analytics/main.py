@@ -6,6 +6,7 @@ import asyncio
 import logging
 import signal
 from datetime import datetime, timezone
+from typing import Optional
 
 from video_analytics.config import Settings
 from video_analytics.models.event import AnalyticsEvent, EventType
@@ -32,10 +33,22 @@ def configure_logging() -> None:
     root.setLevel(logging.INFO)
 
 
-def build_count_event(camera_id: str, tracks: list, frame_idx: int) -> AnalyticsEvent:
+def build_count_event(camera_id: str, tracks: list, frame_idx: int, crowd_threshold: int) -> Optional[AnalyticsEvent]:
     """Create a crowd/person count event."""
 
-    return AnalyticsEvent(timestamp=datetime.now(timezone.utc), frame_index=frame_idx, camera_id=camera_id, event_type=EventType.CROWD_COUNT, track_ids=[track.track_id for track in tracks], person_count=len(tracks), confidence=1.0, metadata={"track_count": len(tracks)})
+    person_count = len(tracks)
+    if person_count < crowd_threshold:
+        return None
+    return AnalyticsEvent(
+        timestamp=datetime.now(timezone.utc),
+        frame_index=frame_idx,
+        camera_id=camera_id,
+        event_type=EventType.CROWD_COUNT,
+        track_ids=[track.track_id for track in tracks],
+        person_count=person_count,
+        confidence=1.0,
+        metadata={"track_count": person_count, "importance": min(1.0, person_count / max(1, crowd_threshold))},
+    )
 
 
 async def run_pipeline() -> None:
@@ -63,7 +76,8 @@ async def run_pipeline() -> None:
         detections = detector.detect(frame)
         tracks = tracker.update(detections, frame, frame_idx)
         incidents = incident_detector.analyze(tracks, frame_idx)
-        events = [build_count_event(settings.CAMERA_ID, tracks, frame_idx), *incidents]
+        count_event = build_count_event(settings.CAMERA_ID, tracks, frame_idx, settings.CROWD_COUNT_THRESHOLD)
+        events = ([count_event] if count_event else []) + incidents
         for event in events:
             event.snapshot_path = await snapshot.save(frame, event)
             await publisher.publish(event)
@@ -74,4 +88,3 @@ async def run_pipeline() -> None:
 if __name__ == "__main__":
     configure_logging()
     asyncio.run(run_pipeline())
-

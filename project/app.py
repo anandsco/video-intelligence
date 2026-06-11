@@ -119,6 +119,14 @@ def create_app() -> Flask:
         except FileNotFoundError:
             return jsonify({"status": "processing", "video": video_path}), 202
 
+    @app.post("/api/reset")
+    def reset_results():
+        app.config["LATEST_SUMMARY_PATH"] = None
+        app.config["LATEST_VIDEO_PATH"] = None
+        app.config["LATEST_RESULT"] = None
+        asyncio.run(publisher.clear())
+        return jsonify({"status": "cleared"})
+
     return app
 
 
@@ -170,7 +178,8 @@ def _process_video(app: Flask, video_path: str, summary_path: str, annotated_vid
                 tracks = tracker.update(detections, frame, frame_idx)
                 logger.info("tracks_updated frame_idx=%s tracks=%s", frame_idx, len(tracks))
                 incidents = incident_detector.analyze(tracks, frame_idx)
-                events = [build_count_event(settings.CAMERA_ID, tracks, frame_idx), *incidents]
+                count_event = build_count_event(settings.CAMERA_ID, tracks, frame_idx, settings.CROWD_COUNT_THRESHOLD)
+                events = ([count_event] if count_event else []) + incidents
                 logger.info("events_built frame_idx=%s events=%s", frame_idx, len(events))
                 annotated_frame = _annotate_frame(frame, detections, tracks, events)
                 video_writer.write(annotated_frame)
@@ -224,9 +233,24 @@ def _build_narrative_summary(result: dict[str, Any]) -> dict[str, Any]:
 
     events = result.get("events", [])
     counts = _build_event_counts(events)
-    dominant_event = None
-    if counts:
-        dominant_event = max(counts.items(), key=lambda item: item[1])[0]
+    scored_events: dict[str, float] = {}
+    for event in events:
+        event_type = str(event.get("event_type", "unknown"))
+        importance = float(event.get("metadata", {}).get("importance", 1.0))
+        velocity = float(event.get("metadata", {}).get("mean_velocity", event.get("metadata", {}).get("velocity", 0.0)))
+        score = importance
+        if event_type == "crowd_count":
+            score *= max(0.0, (float(event.get("person_count", 0)) - 1) / 5.0)
+        elif event_type == "crowd_surge":
+            score += velocity / 10.0 + float(event.get("person_count", 0)) / 10.0
+        elif event_type == "fight":
+            score += 2.0 + velocity / 8.0
+        elif event_type == "fall":
+            score += 2.5
+        elif event_type == "loitering":
+            score += float(event.get("metadata", {}).get("elapsed_seconds", 0.0)) / 30.0
+        scored_events[event_type] = max(scored_events.get(event_type, 0.0), score)
+    dominant_event = max(scored_events.items(), key=lambda item: item[1])[0] if scored_events else None
     readable_map = {
         "crowd_count": "Crowd monitoring",
         "crowd_surge": "Crowd surge",
@@ -238,6 +262,7 @@ def _build_narrative_summary(result: dict[str, Any]) -> dict[str, Any]:
     return {
         "title": narrative,
         "dominant_event": dominant_event,
+        "importance": scored_events.get(dominant_event, 0.0) if dominant_event else 0.0,
         "counts": counts,
     }
 

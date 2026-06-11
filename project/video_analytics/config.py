@@ -41,6 +41,7 @@ class Settings(BaseSettings):
     MONGODB_DB: str = "video_analytics"
     LOITER_SECONDS: int = 30
     SURGE_VELOCITY_THRESHOLD: float = 8.0
+    CROWD_COUNT_THRESHOLD: int = 10
     FALL_COOLDOWN_SECONDS: int = 5
     FIGHT_COOLDOWN_SECONDS: int = 10
 
