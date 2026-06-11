@@ -116,6 +116,8 @@
           <div class="video-wrap">
             <video id="outputVideo" controls playsinline></video>
             <div class="muted" id="videoHint">The annotated video will appear here once processing completes.</div>
+            <video id="clipVideo" controls playsinline style="margin-top: 14px;"></video>
+            <div class="muted" id="clipHint">The highlight clip will appear here for the strongest incident.</div>
           </div>
         </div>
 
@@ -214,7 +216,9 @@
         document.getElementById("statusMetric").textContent = String(data.status || "completed").toUpperCase();
         document.getElementById("outputMetric").textContent = data.output_video ? "Ready" : "—";
         document.getElementById("narrativeTitle").textContent = data.narrative?.title || "General activity";
-        document.getElementById("narrativeBody").textContent = data.narrative?.dominant_event ? `Dominant event: ${prettyEventType(data.narrative.dominant_event)}.` : "No notable incident found.";
+        const dominant = data.narrative?.dominant_event ? prettyEventType(data.narrative.dominant_event) : "no notable incident";
+        const topEvents = (data.narrative?.top_events || []).map(prettyEventType).join(", ");
+        document.getElementById("narrativeBody").textContent = data.narrative?.dominant_event ? `Dominant event: ${dominant}. Top events: ${topEvents || dominant}.` : "No notable incident found.";
         setStatus(String(data.status || "Completed").replace(/^\w/, (m) => m.toUpperCase()), data.status === "failed" ? "bad" : "good");
         renderEvents(data.events || []);
         if (data.output_video && latestVideoUrl !== data.output_video) {
@@ -222,6 +226,11 @@
           const video = document.getElementById("outputVideo");
           video.src = "/api/video/latest?ts=" + Date.now();
           document.getElementById("videoHint").textContent = "Play the annotated output video below.";
+        }
+        const clipVideo = document.getElementById("clipVideo");
+        if (data.highlight_clip) {
+          clipVideo.src = "/api/clip/latest?ts=" + Date.now();
+          document.getElementById("clipHint").textContent = "Highlight clip for the most important event.";
         }
       }
 
@@ -253,6 +262,9 @@
         document.getElementById("narrativeTitle").textContent = "—";
         document.getElementById("narrativeBody").textContent = "The dashboard will summarize the dominant event once processing completes.";
         setStatus("Idle", "");
+        document.getElementById("clipVideo").removeAttribute("src");
+        document.getElementById("clipVideo").load();
+        document.getElementById("clipHint").textContent = "The highlight clip will appear here for the strongest incident.";
       }
 
       async function upload() {

@@ -44,6 +44,7 @@ def create_app() -> Flask:
     publisher = EventPublisher()
     app.config["LATEST_SUMMARY_PATH"] = None
     app.config["LATEST_VIDEO_PATH"] = None
+    app.config["LATEST_CLIP_PATH"] = None
     app.config["LATEST_RESULT"] = None
 
     @app.get("/")
@@ -64,15 +65,17 @@ def create_app() -> Flask:
         file.save(video_path)
         summary_path = outputs / f"{video_path.stem}_summary.json"
         annotated_video_path = outputs / f"{video_path.stem}_annotated.mp4"
+        highlight_clip_path = outputs / f"{video_path.stem}_highlight.mp4"
         app.config["LATEST_SUMMARY_PATH"] = str(summary_path)
         app.config["LATEST_VIDEO_PATH"] = str(annotated_video_path)
-        app.config["LATEST_RESULT"] = {"status": "processing", "video": str(video_path), "summary": str(summary_path), "output_video": str(annotated_video_path)}
+        app.config["LATEST_CLIP_PATH"] = str(highlight_clip_path)
+        app.config["LATEST_RESULT"] = {"status": "processing", "video": str(video_path), "summary": str(summary_path), "output_video": str(annotated_video_path), "highlight_clip": str(highlight_clip_path)}
         threading.Thread(
             target=_process_video,
-            args=(app, str(video_path), str(summary_path), str(annotated_video_path), settings, publisher),
+            args=(app, str(video_path), str(summary_path), str(annotated_video_path), str(highlight_clip_path), settings, publisher),
             daemon=True,
         ).start()
-        return jsonify({"status": "processing", "video": str(video_path), "summary": str(summary_path), "output_video": str(annotated_video_path)})
+        return jsonify({"status": "processing", "video": str(video_path), "summary": str(summary_path), "output_video": str(annotated_video_path), "highlight_clip": str(highlight_clip_path)})
 
     @app.get("/api/events")
     def events():
@@ -119,10 +122,24 @@ def create_app() -> Flask:
         except FileNotFoundError:
             return jsonify({"status": "processing", "video": video_path}), 202
 
+    @app.get("/api/clip/latest")
+    def latest_clip():
+        clip_path = app.config.get("LATEST_CLIP_PATH")
+        if not clip_path:
+            return jsonify({"error": "no clip requested yet"}), 404
+        path = Path(clip_path)
+        if not path.exists():
+            return jsonify({"status": "processing", "clip": clip_path}), 202
+        try:
+            return send_file(path.resolve(), mimetype="video/mp4", as_attachment=False, conditional=False)
+        except FileNotFoundError:
+            return jsonify({"status": "processing", "clip": clip_path}), 202
+
     @app.post("/api/reset")
     def reset_results():
         app.config["LATEST_SUMMARY_PATH"] = None
         app.config["LATEST_VIDEO_PATH"] = None
+        app.config["LATEST_CLIP_PATH"] = None
         app.config["LATEST_RESULT"] = None
         asyncio.run(publisher.clear())
         return jsonify({"status": "cleared"})
@@ -130,7 +147,7 @@ def create_app() -> Flask:
     return app
 
 
-def _process_video(app: Flask, video_path: str, summary_path: str, annotated_video_path: str, settings: Settings, publisher: EventPublisher) -> None:
+def _process_video(app: Flask, video_path: str, summary_path: str, annotated_video_path: str, highlight_clip_path: str, settings: Settings, publisher: EventPublisher) -> None:
     """Run the analytics pipeline against an uploaded video."""
 
     async def _runner() -> dict[str, Any]:
@@ -154,6 +171,7 @@ def _process_video(app: Flask, video_path: str, summary_path: str, annotated_vid
             )
             snapshot = SnapshotSaver(settings.SNAPSHOT_DIR)
             collected: list[dict[str, Any]] = []
+            incident_rankings: list[dict[str, Any]] = []
             frame_counter = 0
             video_capture = cv2.VideoCapture(video_path)
             fps = video_capture.get(cv2.CAP_PROP_FPS) or 25.0
@@ -187,15 +205,20 @@ def _process_video(app: Flask, video_path: str, summary_path: str, annotated_vid
                     event.snapshot_path = await snapshot.save(frame, event)
                     await publisher.publish(event)
                     await db_writer.enqueue(event)
-                    collected.append(event.model_dump(mode="json"))
+                    event_payload = event.model_dump(mode="json")
+                    collected.append(event_payload)
+                    incident_rankings.append(event_payload)
             logger.info("job_completed frames=%s events=%s", frame_counter, len(collected))
             result = {
                 "events": collected,
                 "status": "completed",
                 "frames_processed": frame_counter,
                 "output_video": annotated_video_path,
+                "highlight_clip": highlight_clip_path,
                 "event_counts": _build_event_counts(collected),
             }
+            result["key_incidents"] = _select_key_incidents(incident_rankings)
+            _write_highlight_clip(video_path, highlight_clip_path, result["key_incidents"])
             result["narrative"] = _build_narrative_summary(result)
             return result
         except Exception as exc:
@@ -228,6 +251,58 @@ def _build_event_counts(events: list[dict[str, Any]]) -> dict[str, int]:
     return counts
 
 
+def _select_key_incidents(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Pick the most important incidents for clip generation."""
+
+    if not events:
+        return []
+    priority = {"fight": 4.0, "fall": 3.0, "crowd_surge": 2.5, "loitering": 1.5, "crowd_count": 1.0}
+    scored = []
+    for event in events:
+        event_type = str(event.get("event_type", "unknown"))
+        score = priority.get(event_type, 0.0)
+        score += float(event.get("confidence", 0.0))
+        score += float(event.get("metadata", {}).get("importance", 0.0))
+        score += float(event.get("metadata", {}).get("mean_velocity", event.get("metadata", {}).get("velocity", 0.0))) / 10.0
+        scored.append((score, event))
+    scored.sort(key=lambda item: item[0], reverse=True)
+    return [event for _, event in scored[:3]]
+
+
+def _write_highlight_clip(video_path: str, output_path: str, events: list[dict[str, Any]], seconds_before: float = 2.0, seconds_after: float = 4.0) -> None:
+    """Write a short highlight clip around the strongest incident."""
+
+    if not events:
+        return
+    best_event = events[0]
+    frame_index = int(best_event.get("frame_index", 0))
+    capture = cv2.VideoCapture(video_path)
+    if not capture.isOpened():
+        return
+    fps = capture.get(cv2.CAP_PROP_FPS) or 25.0
+    width = int(capture.get(cv2.CAP_PROP_FRAME_WIDTH) or 0)
+    height = int(capture.get(cv2.CAP_PROP_FRAME_HEIGHT) or 0)
+    if width <= 0 or height <= 0:
+        capture.release()
+        return
+    start_frame = max(0, int(frame_index - seconds_before * fps))
+    end_frame = int(frame_index + seconds_after * fps)
+    capture.set(cv2.CAP_PROP_POS_FRAMES, start_frame)
+    writer = cv2.VideoWriter(str(output_path), cv2.VideoWriter_fourcc(*"mp4v"), fps, (width, height))
+    current_frame = start_frame
+    while current_frame <= end_frame:
+        ok, frame = capture.read()
+        if not ok:
+            break
+        label = f"Highlight: {best_event.get('event_type', 'event')} | frame {frame_index}"
+        cv2.rectangle(frame, (8, 8), (min(width - 8, 520), 60), (0, 0, 0), -1)
+        cv2.putText(frame, label, (18, 42), cv2.FONT_HERSHEY_SIMPLEX, 0.85, (0, 255, 255), 2, cv2.LINE_AA)
+        writer.write(frame)
+        current_frame += 1
+    writer.release()
+    capture.release()
+
+
 def _build_narrative_summary(result: dict[str, Any]) -> dict[str, Any]:
     """Create a readable summary from structured events."""
 
@@ -254,16 +329,21 @@ def _build_narrative_summary(result: dict[str, Any]) -> dict[str, Any]:
     readable_map = {
         "crowd_count": "Crowd monitoring",
         "crowd_surge": "Crowd surge",
-        "fight": "Possible fight",
+        "fight": "Possible fight / aggression",
         "fall": "Possible fall",
         "loitering": "Loitering",
     }
-    narrative = readable_map.get(dominant_event, "General activity") if dominant_event else "No notable incident"
+    top_types = [name for name, _ in sorted(scored_events.items(), key=lambda item: item[1], reverse=True)[:3]]
+    if any(event in {"fight", "fall", "crowd_surge"} for event in top_types):
+        narrative = " / ".join(readable_map.get(event, event) for event in top_types if event != "crowd_count") or "General activity"
+    else:
+        narrative = readable_map.get(dominant_event, "General activity") if dominant_event else "No notable incident"
     return {
         "title": narrative,
         "dominant_event": dominant_event,
         "importance": scored_events.get(dominant_event, 0.0) if dominant_event else 0.0,
         "counts": counts,
+        "top_events": top_types,
     }
 
 
