@@ -78,7 +78,10 @@ def create_app() -> Flask:
         path = Path(summary_path)
         if not path.exists():
             return jsonify({"status": "processing", "summary": summary_path}), 202
-        return send_file(path)
+        try:
+            return send_file(path)
+        except FileNotFoundError:
+            return jsonify({"status": "processing", "summary": summary_path}), 202
 
     return app
 
