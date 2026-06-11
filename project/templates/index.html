@@ -66,7 +66,7 @@
       <div class="header">
         <div class="title">
           <h1>Video Analytics Dashboard</h1>
-          <p>Upload a clip and review the annotated playback, event timeline, and summary.</p>
+          <p>Upload a clip and review the original playback, event timeline, and incident clips.</p>
         </div>
         <div class="status" id="statusPill">Idle</div>
       </div>
@@ -84,7 +84,7 @@
               <button id="refreshBtn" onclick="refreshAll()" style="background: linear-gradient(135deg, #263a61, #35527f);">Refresh Results</button>
               <button id="clearBtn" onclick="clearResults()" style="background: linear-gradient(135deg, #4b2a3a, #7f3554);">Clear Results</button>
             </div>
-            <div class="muted" id="uploadInfo">Choose a local video file. The app will generate an annotated output video and structured event summary.</div>
+            <div class="muted" id="uploadInfo">Choose a local video file. The app will generate event clips and a structured event summary.</div>
           </div>
         </div>
         <div class="card summary">
@@ -110,13 +110,13 @@
       <div class="grid">
         <div class="card">
           <div class="section-title">
-            <h2>Annotated Playback</h2>
-            <span>Generated output video</span>
+            <h2>Original Playback</h2>
+            <span>Uploaded video</span>
           </div>
           <div class="video-wrap">
             <video id="outputVideo" controls playsinline></video>
-            <div class="muted" id="videoHint">The annotated video will appear here once processing completes.</div>
-            <a id="outputDownload" class="chip" href="#" download style="display:none; width: fit-content; text-decoration: none;">Download annotated video</a>
+            <div class="muted" id="videoHint">The original uploaded video will appear here once processing completes.</div>
+            <a id="outputDownload" class="chip" href="#" download style="display:none; width: fit-content; text-decoration: none;">Download original video</a>
             <video id="clipVideo" controls playsinline style="margin-top: 14px;"></video>
             <div class="muted" id="clipHint">The highlight clip will appear here for the strongest incident.</div>
             <a id="clipDownload" class="chip" href="#" download style="display:none; width: fit-content; text-decoration: none;">Download highlight clip</a>
@@ -252,14 +252,14 @@
         renderEvents(data.events || []);
         if (data.output_video_ready && data.output_video && latestVideoUrl !== data.output_video) {
           latestVideoUrl = data.output_video;
-          const loaded = await loadVideoElement("outputVideo", "outputDownload", "/api/video/latest?ts=" + Date.now(), "annotated-output.mp4");
+          const loaded = await loadVideoElement("outputVideo", "outputDownload", "/api/video/latest?ts=" + Date.now(), "original-output.mp4");
           if (!loaded) {
-            document.getElementById("videoHint").textContent = "Annotated video is not ready or the server returned a non-video response.";
+            document.getElementById("videoHint").textContent = "Original video is not ready or the server returned a non-video response.";
           } else {
-            document.getElementById("videoHint").textContent = "Play the annotated output video below.";
+            document.getElementById("videoHint").textContent = "Play the original uploaded video below.";
           }
         } else if (data.output_video && !data.output_video_ready) {
-          document.getElementById("videoHint").textContent = "Annotated video file is not ready yet on disk.";
+          document.getElementById("videoHint").textContent = "Original video file is not ready yet on disk.";
         }
         if (data.highlight_clip_ready && data.highlight_clip) {
           const loaded = await loadVideoElement("clipVideo", "clipDownload", "/api/clip/latest?ts=" + Date.now(), "highlight-clip.mp4");
@@ -302,7 +302,7 @@
         document.getElementById("outputMetric").textContent = "—";
         document.getElementById("narrativeTitle").textContent = "—";
         document.getElementById("narrativeBody").textContent = "The dashboard will summarize the dominant event once processing completes.";
-        document.getElementById("videoHint").textContent = "The annotated video will appear here once processing completes.";
+        document.getElementById("videoHint").textContent = "The original uploaded video will appear here once processing completes.";
         document.getElementById("clipHint").textContent = "The highlight clip will appear here for the strongest incident.";
         document.getElementById("outputDownload").style.display = "none";
         document.getElementById("clipDownload").style.display = "none";

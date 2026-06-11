@@ -67,18 +67,17 @@ def create_app() -> Flask:
         video_path = uploads / filename
         file.save(video_path)
         summary_path = outputs / f"{video_path.stem}_summary.json"
-        annotated_video_path = outputs / f"{video_path.stem}_annotated.mp4"
         highlight_clip_path = outputs / f"{video_path.stem}_highlight.mp4"
         app.config["LATEST_SUMMARY_PATH"] = str(summary_path)
-        app.config["LATEST_VIDEO_PATH"] = str(annotated_video_path)
+        app.config["LATEST_VIDEO_PATH"] = str(video_path)
         app.config["LATEST_CLIP_PATH"] = str(highlight_clip_path)
-        app.config["LATEST_RESULT"] = {"status": "processing", "video": str(video_path), "summary": str(summary_path), "output_video": str(annotated_video_path), "highlight_clip": str(highlight_clip_path)}
+        app.config["LATEST_RESULT"] = {"status": "processing", "video": str(video_path), "summary": str(summary_path), "output_video": str(video_path), "highlight_clip": str(highlight_clip_path)}
         threading.Thread(
             target=_process_video,
-            args=(app, str(video_path), str(summary_path), str(annotated_video_path), str(highlight_clip_path), settings, publisher),
+            args=(app, str(video_path), str(summary_path), str(highlight_clip_path), settings, publisher),
             daemon=True,
         ).start()
-        return jsonify({"status": "processing", "video": str(video_path), "summary": str(summary_path), "output_video": str(annotated_video_path), "highlight_clip": str(highlight_clip_path)})
+        return jsonify({"status": "processing", "video": str(video_path), "summary": str(summary_path), "output_video": str(video_path), "highlight_clip": str(highlight_clip_path)})
 
     @app.get("/api/events")
     def events():
@@ -149,8 +148,7 @@ def create_app() -> Flask:
 
     return app
 
-
-def _process_video(app: Flask, video_path: str, summary_path: str, annotated_video_path: str, highlight_clip_path: str, settings: Settings, publisher: EventPublisher) -> None:
+def _process_video(app: Flask, video_path: str, summary_path: str, highlight_clip_path: str, settings: Settings, publisher: EventPublisher) -> None:
     """Run the analytics pipeline against an uploaded video."""
 
     async def _runner() -> dict[str, Any]:
@@ -176,29 +174,7 @@ def _process_video(app: Flask, video_path: str, summary_path: str, annotated_vid
             collected: list[dict[str, Any]] = []
             incident_rankings: list[dict[str, Any]] = []
             frame_counter = 0
-            video_capture = cv2.VideoCapture(video_path)
-            fps = video_capture.get(cv2.CAP_PROP_FPS) or 25.0
-            width = int(video_capture.get(cv2.CAP_PROP_FRAME_WIDTH) or 0)
-            height = int(video_capture.get(cv2.CAP_PROP_FRAME_HEIGHT) or 0)
-            video_writer = None
-            final_annotated_video_path = annotated_video_path
             final_highlight_clip_path = highlight_clip_path
-            if width <= 0 or height <= 0:
-                sample_ok, sample_frame = video_capture.read()
-                if not sample_ok:
-                    raise RuntimeError("Unable to read input video dimensions")
-                height, width = sample_frame.shape[:2]
-                video_capture.release()
-                video_capture = cv2.VideoCapture(video_path)
-            fourcc = cv2.VideoWriter_fourcc(*"mp4v")
-            video_writer = cv2.VideoWriter(str(final_annotated_video_path), fourcc, fps, (width, height))
-            if not video_writer.isOpened():
-                fallback_video_path = str(Path(final_annotated_video_path).with_suffix(".avi"))
-                logger.info("video_writer_mp4_failed fallback=%s", fallback_video_path)
-                final_annotated_video_path = fallback_video_path
-                video_writer = cv2.VideoWriter(fallback_video_path, cv2.VideoWriter_fourcc(*"MJPG"), fps, (width, height))
-            if not video_writer.isOpened():
-                raise RuntimeError("Unable to open annotated video writer")
             async for frame_idx, frame in capture.frames():
                 frame_counter += 1
                 if frame_counter == 1:
@@ -211,8 +187,6 @@ def _process_video(app: Flask, video_path: str, summary_path: str, annotated_vid
                 count_event = build_count_event(settings.CAMERA_ID, tracks, frame_idx, settings.CROWD_COUNT_THRESHOLD)
                 events = ([count_event] if count_event else []) + incidents
                 logger.info("events_built frame_idx=%s events=%s", frame_idx, len(events))
-                annotated_frame = _annotate_frame(frame, detections, tracks, events)
-                video_writer.write(annotated_frame)
                 for event in events:
                     event.snapshot_path = await snapshot.save(frame, event)
                     await publisher.publish(event)
@@ -225,7 +199,7 @@ def _process_video(app: Flask, video_path: str, summary_path: str, annotated_vid
                 "events": collected,
                 "status": "completed",
                 "frames_processed": frame_counter,
-                "output_video": final_annotated_video_path,
+                "output_video": video_path,
                 "highlight_clip": final_highlight_clip_path,
                 "event_counts": _build_event_counts(collected),
             }
@@ -237,7 +211,7 @@ def _process_video(app: Flask, video_path: str, summary_path: str, annotated_vid
                 _write_highlight_clip(video_path, highlight_fallback, result["key_incidents"])
                 final_highlight_clip_path = highlight_fallback
                 result["highlight_clip"] = final_highlight_clip_path
-            result["output_video_ready"] = Path(final_annotated_video_path).exists() and Path(final_annotated_video_path).stat().st_size >= 1024
+            result["output_video_ready"] = Path(video_path).exists() and Path(video_path).stat().st_size >= 1024
             result["highlight_clip_ready"] = Path(final_highlight_clip_path).exists() and Path(final_highlight_clip_path).stat().st_size >= 1024
             result["narrative"] = _build_narrative_summary(result)
             return result
@@ -246,10 +220,6 @@ def _process_video(app: Flask, video_path: str, summary_path: str, annotated_vid
             error_payload = {"status": "failed", "error": str(exc), "video": video_path}
             return error_payload
         finally:
-            if "video_writer" in locals() and video_writer is not None:
-                video_writer.release()
-            if "video_capture" in locals():
-                video_capture.release()
             await db_writer.drain()
             logger.info("db_drain_complete video_path=%s", video_path)
 
