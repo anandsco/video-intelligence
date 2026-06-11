@@ -20,7 +20,7 @@ class Detector:
     def detect(self, frame: np.ndarray) -> list[Detection]:
         """Detect people in a frame."""
 
-        results = self._model.predict(frame, conf=self._confidence, verbose=False)
+        results = self._model.predict(frame, conf=self._confidence, verbose=False, device="cpu")
         detections: list[Detection] = []
         for result in results:
             boxes = result.boxes
@@ -34,5 +34,4 @@ class Detector:
                 confidence = float(box.conf.item())
                 detections.append(Detection(bbox=xyxy, confidence=confidence, class_id=class_id))
         return detections
-
 
