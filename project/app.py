@@ -30,6 +30,9 @@ from video_analytics.pipeline.tracker import Tracker
 
 
 logger = logging.getLogger(__name__)
+BASE_DIR = Path(__file__).resolve().parent
+UPLOADS_DIR = BASE_DIR / "uploads"
+OUTPUTS_DIR = BASE_DIR / "outputs"
 
 
 def create_app() -> Flask:
@@ -37,10 +40,10 @@ def create_app() -> Flask:
 
     app = Flask(__name__, template_folder="templates", static_folder="static")
     settings = Settings()
-    uploads = Path("uploads")
-    outputs = Path("outputs")
-    uploads.mkdir(exist_ok=True)
-    outputs.mkdir(exist_ok=True)
+    uploads = UPLOADS_DIR
+    outputs = OUTPUTS_DIR
+    uploads.mkdir(parents=True, exist_ok=True)
+    outputs.mkdir(parents=True, exist_ok=True)
     publisher = EventPublisher()
     app.config["LATEST_SUMMARY_PATH"] = None
     app.config["LATEST_VIDEO_PATH"] = None
@@ -115,7 +118,7 @@ def create_app() -> Flask:
         if not video_path:
             return jsonify({"error": "no video requested yet"}), 404
         path = Path(video_path)
-        if not path.exists():
+        if not path.exists() or path.stat().st_size < 1024:
             return jsonify({"status": "processing", "video": video_path}), 202
         try:
             return send_file(path.resolve(), mimetype="video/mp4", as_attachment=False, conditional=False)
@@ -128,7 +131,7 @@ def create_app() -> Flask:
         if not clip_path:
             return jsonify({"error": "no clip requested yet"}), 404
         path = Path(clip_path)
-        if not path.exists():
+        if not path.exists() or path.stat().st_size < 1024:
             return jsonify({"status": "processing", "clip": clip_path}), 202
         try:
             return send_file(path.resolve(), mimetype="video/mp4", as_attachment=False, conditional=False)
@@ -187,6 +190,13 @@ def _process_video(app: Flask, video_path: str, summary_path: str, annotated_vid
                 video_capture = cv2.VideoCapture(video_path)
             fourcc = cv2.VideoWriter_fourcc(*"mp4v")
             video_writer = cv2.VideoWriter(str(annotated_video_path), fourcc, fps, (width, height))
+            if not video_writer.isOpened():
+                fallback_video_path = str(Path(annotated_video_path).with_suffix(".avi"))
+                logger.info("video_writer_mp4_failed fallback=%s", fallback_video_path)
+                annotated_video_path = fallback_video_path
+                video_writer = cv2.VideoWriter(fallback_video_path, cv2.VideoWriter_fourcc(*"MJPG"), fps, (width, height))
+            if not video_writer.isOpened():
+                raise RuntimeError("Unable to open annotated video writer")
             async for frame_idx, frame in capture.frames():
                 frame_counter += 1
                 if frame_counter == 1:
@@ -219,6 +229,13 @@ def _process_video(app: Flask, video_path: str, summary_path: str, annotated_vid
             }
             result["key_incidents"] = _select_key_incidents(incident_rankings)
             _write_highlight_clip(video_path, highlight_clip_path, result["key_incidents"])
+            if not Path(highlight_clip_path).exists() or Path(highlight_clip_path).stat().st_size < 1024:
+                highlight_fallback = str(Path(highlight_clip_path).with_suffix(".avi"))
+                logger.info("highlight_writer_fallback=%s", highlight_fallback)
+                _write_highlight_clip(video_path, highlight_fallback, result["key_incidents"])
+                highlight_clip_path = highlight_fallback
+            result["output_video_ready"] = Path(annotated_video_path).exists() and Path(annotated_video_path).stat().st_size >= 1024
+            result["highlight_clip_ready"] = Path(highlight_clip_path).exists() and Path(highlight_clip_path).stat().st_size >= 1024
             result["narrative"] = _build_narrative_summary(result)
             return result
         except Exception as exc:
@@ -289,6 +306,9 @@ def _write_highlight_clip(video_path: str, output_path: str, events: list[dict[s
     end_frame = int(frame_index + seconds_after * fps)
     capture.set(cv2.CAP_PROP_POS_FRAMES, start_frame)
     writer = cv2.VideoWriter(str(output_path), cv2.VideoWriter_fourcc(*"mp4v"), fps, (width, height))
+    if not writer.isOpened():
+        capture.release()
+        return
     current_frame = start_frame
     while current_frame <= end_frame:
         ok, frame = capture.read()
