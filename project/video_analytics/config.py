@@ -30,7 +30,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=BASE_DIR / ".env", env_file_encoding="utf-8", extra="ignore")
 
     YOLO_MODEL_PATH: str
-    VIDEO_SOURCE: str
+    VIDEO_SOURCE: str = ""
     CAMERA_ID: str
     FRAME_SKIP: int = 2
     DETECTION_CONFIDENCE: float = 0.4
@@ -54,4 +54,3 @@ class Settings(BaseSettings):
         """Return ROI zones parsed from JSON."""
 
         return json.loads(self.ROI_ZONES or "[]")
-

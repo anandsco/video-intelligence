@@ -33,6 +33,31 @@
       </div>
     </div>
     <script>
+      async function loadSummary() {
+        const response = await fetch("/api/summary/latest");
+        const contentType = response.headers.get("content-type") || "";
+        if (response.status === 404) {
+          document.getElementById("summary").textContent = "Upload a video to generate a summary file.";
+          return;
+        }
+        if (response.status === 202) {
+          const payload = await response.json();
+          document.getElementById("summary").textContent = JSON.stringify(payload, null, 2);
+          return;
+        }
+        if (contentType.includes("application/json")) {
+          const data = await response.json();
+          document.getElementById("summary").textContent = JSON.stringify(data, null, 2);
+          return;
+        }
+        const text = await response.text();
+        try {
+          document.getElementById("summary").textContent = JSON.stringify(JSON.parse(text), null, 2);
+        } catch {
+          document.getElementById("summary").textContent = text;
+        }
+      }
+
       async function upload() {
         const file = document.getElementById("video").files[0];
         if (!file) return;
@@ -42,15 +67,16 @@
         const response = await fetch("/api/upload", { method: "POST", body: form });
         const payload = await response.json();
         document.getElementById("status").textContent = JSON.stringify(payload, null, 2);
+        await loadSummary();
       }
       async function poll() {
         const response = await fetch("/api/events");
         const data = await response.json();
         document.getElementById("events").textContent = JSON.stringify(data, null, 2);
+        await loadSummary();
       }
       setInterval(poll, 3000);
       poll();
     </script>
   </body>
 </html>
-

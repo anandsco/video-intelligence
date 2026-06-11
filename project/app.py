@@ -36,6 +36,7 @@ def create_app() -> Flask:
     uploads.mkdir(exist_ok=True)
     outputs.mkdir(exist_ok=True)
     publisher = EventPublisher()
+    app.config["LATEST_SUMMARY_PATH"] = None
 
     @app.get("/")
     def index() -> str:
@@ -50,6 +51,7 @@ def create_app() -> Flask:
         video_path = uploads / filename
         file.save(video_path)
         summary_path = outputs / f"{video_path.stem}_summary.json"
+        app.config["LATEST_SUMMARY_PATH"] = str(summary_path)
         threading.Thread(target=_process_video, args=(str(video_path), str(summary_path), settings, publisher), daemon=True).start()
         return jsonify({"status": "processing", "video": str(video_path), "summary": str(summary_path)})
 
@@ -62,6 +64,16 @@ def create_app() -> Flask:
         path = outputs / filename
         if not path.exists():
             return jsonify({"error": "not found"}), 404
+        return send_file(path)
+
+    @app.get("/api/summary/latest")
+    def latest_summary():
+        summary_path = app.config.get("LATEST_SUMMARY_PATH")
+        if not summary_path:
+            return jsonify({"error": "no summary requested yet"}), 404
+        path = Path(summary_path)
+        if not path.exists():
+            return jsonify({"status": "processing", "summary": summary_path}), 202
         return send_file(path)
 
     return app
