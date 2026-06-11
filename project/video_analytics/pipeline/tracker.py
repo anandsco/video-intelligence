@@ -23,9 +23,24 @@ class Tracker:
 
     def __init__(self, reid_every_n_frames: int = 5) -> None:
         self._reid_every_n_frames = max(1, reid_every_n_frames)
-        self._tracker = StrongSORT(model_weights="osnet_x0_25_msmt17.pt") if StrongSORT else None
+        self._tracker = self._create_tracker()
         self.track_history: dict[int, deque[TrackState]] = {}
         self._last_boxes: dict[int, list[float]] = {}
+
+    def _create_tracker(self) -> Any | None:
+        """Create the StrongSORT instance when available."""
+
+        if StrongSORT is None:
+            return None
+        try:
+            return StrongSORT(model_weights="osnet_x0_25_msmt17.pt", device="cpu", fp16=False)
+        except TypeError:
+            try:
+                return StrongSORT("osnet_x0_25_msmt17.pt", device="cpu", fp16=False)
+            except Exception:
+                return None
+        except Exception:
+            return None
 
     def update(self, detections: list[Detection], frame: np.ndarray, frame_idx: int) -> list[Track]:
         """Update tracks for a frame."""
@@ -42,8 +57,11 @@ class Tracker:
                 self._last_boxes[track_id] = detection.bbox
                 track_objects.append(Track(track_id=track_id, bbox=detection.bbox, velocity=velocity, history=list(self.track_history[track_id])))
             return track_objects
-        # boxmot is optional in some environments; the fallback above keeps the app usable.
-        tracks = self._tracker.update(np.asarray([d.bbox for d in detections], dtype=float), frame)
+        try:
+            tracks = self._tracker.update(np.asarray([d.bbox for d in detections], dtype=float), frame)
+        except Exception:
+            self._tracker = None
+            return self.update(detections, frame, frame_idx)
         for row in tracks:
             track_id = int(row[4])
             bbox = [float(row[0]), float(row[1]), float(row[2]), float(row[3])]
@@ -55,5 +73,3 @@ class Tracker:
             self._last_boxes[track_id] = bbox
             track_objects.append(Track(track_id=track_id, bbox=bbox, velocity=velocity, history=list(self.track_history[track_id])))
         return track_objects
-
-
