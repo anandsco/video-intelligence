@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Video Analytics</title>
+    <style>
+      body { font-family: Arial, sans-serif; margin: 0; background: #0b1220; color: #e5eefc; }
+      .wrap { max-width: 1000px; margin: 0 auto; padding: 24px; }
+      .card { background: #121a2b; border: 1px solid #24314d; border-radius: 16px; padding: 20px; margin-bottom: 16px; }
+      button { background: #4f8cff; border: 0; color: white; padding: 10px 16px; border-radius: 10px; cursor: pointer; }
+      input[type=file] { display: block; margin: 12px 0; }
+      pre { white-space: pre-wrap; word-break: break-word; }
+      .muted { color: #94a3b8; }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <div class="card">
+        <h1>Video Analytics Sandbox</h1>
+        <p class="muted">Upload a video to run detection, tracking, and incident rules.</p>
+        <input id="video" type="file" accept="video/*" />
+        <button onclick="upload()">Start Analysis</button>
+        <p id="status"></p>
+      </div>
+      <div class="card">
+        <h2>Recent Events</h2>
+        <pre id="events">No events yet.</pre>
+      </div>
+      <div class="card">
+        <h2>Summary</h2>
+        <pre id="summary">Upload a video to generate a summary file.</pre>
+      </div>
+    </div>
+    <script>
+      async function upload() {
+        const file = document.getElementById("video").files[0];
+        if (!file) return;
+        const form = new FormData();
+        form.append("video", file);
+        document.getElementById("status").textContent = "Uploading...";
+        const response = await fetch("/api/upload", { method: "POST", body: form });
+        const payload = await response.json();
+        document.getElementById("status").textContent = JSON.stringify(payload, null, 2);
+      }
+      async function poll() {
+        const response = await fetch("/api/events");
+        const data = await response.json();
+        document.getElementById("events").textContent = JSON.stringify(data, null, 2);
+      }
+      setInterval(poll, 3000);
+      poll();
+    </script>
+  </body>
+</html>
+

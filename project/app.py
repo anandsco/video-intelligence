@@ -1,0 +1,107 @@
+"""Flask UI for uploading videos and inspecting analytics summaries."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import threading
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+from uuid import uuid4
+
+from flask import Flask, jsonify, render_template, request, send_file
+from werkzeug.utils import secure_filename
+import aiofiles
+
+from video_analytics.config import Settings
+from video_analytics.main import build_count_event
+from video_analytics.models.event import AnalyticsEvent, EventType
+from video_analytics.output.db_writer import DBWriter
+from video_analytics.output.redis_publisher import EventPublisher
+from video_analytics.pipeline.capture import FrameCapture
+from video_analytics.pipeline.detector import Detector
+from video_analytics.pipeline.incident import IncidentDetector
+from video_analytics.pipeline.snapshot import SnapshotSaver
+from video_analytics.pipeline.tracker import Tracker
+
+
+def create_app() -> Flask:
+    """Create the Flask application."""
+
+    app = Flask(__name__, template_folder="templates", static_folder="static")
+    settings = Settings()
+    uploads = Path("uploads")
+    outputs = Path("outputs")
+    uploads.mkdir(exist_ok=True)
+    outputs.mkdir(exist_ok=True)
+    publisher = EventPublisher()
+
+    @app.get("/")
+    def index() -> str:
+        return render_template("index.html")
+
+    @app.post("/api/upload")
+    def upload_video():
+        file = request.files.get("video")
+        if not file:
+            return jsonify({"error": "video file required"}), 400
+        filename = secure_filename(file.filename or f"{uuid4()}.mp4")
+        video_path = uploads / filename
+        file.save(video_path)
+        summary_path = outputs / f"{video_path.stem}_summary.json"
+        threading.Thread(target=_process_video, args=(str(video_path), str(summary_path), settings, publisher), daemon=True).start()
+        return jsonify({"status": "processing", "video": str(video_path), "summary": str(summary_path)})
+
+    @app.get("/api/events")
+    def events():
+        return jsonify([event.model_dump(mode="json") for event in publisher.recent()])
+
+    @app.get("/api/summary/<path:filename>")
+    def summary(filename: str):
+        path = outputs / filename
+        if not path.exists():
+            return jsonify({"error": "not found"}), 404
+        return send_file(path)
+
+    return app
+
+
+def _process_video(video_path: str, summary_path: str, settings: Settings, publisher: EventPublisher) -> None:
+    """Run the analytics pipeline against an uploaded video."""
+
+    async def _runner() -> dict[str, Any]:
+        capture = FrameCapture(video_path, settings.FRAME_SKIP)
+        detector = Detector(settings.YOLO_MODEL_PATH, settings.DETECTION_CONFIDENCE)
+        tracker = Tracker(settings.REID_EVERY_N_FRAMES)
+        incident_detector = IncidentDetector(settings.CAMERA_ID, settings.parsed_roi_zones(), settings.LOITER_SECONDS, settings.SURGE_VELOCITY_THRESHOLD, settings.FALL_COOLDOWN_SECONDS, settings.FIGHT_COOLDOWN_SECONDS)
+        snapshot = SnapshotSaver(settings.SNAPSHOT_DIR)
+        db_writer = DBWriter(settings.MONGODB_URL, settings.MONGODB_DB)
+        await db_writer.startup()
+        await db_writer.start()
+        collected: list[dict[str, Any]] = []
+        async for frame_idx, frame in capture.frames():
+            detections = detector.detect(frame)
+            tracks = tracker.update(detections, frame, frame_idx)
+            events = [build_count_event(settings.CAMERA_ID, tracks, frame_idx), *incident_detector.analyze(tracks, frame_idx)]
+            for event in events:
+                event.snapshot_path = await snapshot.save(frame, event)
+                await publisher.publish(event)
+                await db_writer.enqueue(event)
+                collected.append(event.model_dump(mode="json"))
+        await db_writer.drain()
+        return {"events": collected}
+
+    result = asyncio.run(_runner())
+    asyncio.run(_write_summary(summary_path, result))
+
+
+async def _write_summary(summary_path: str, result: dict[str, Any]) -> None:
+    """Write a summary JSON file asynchronously."""
+
+    async with aiofiles.open(summary_path, "w", encoding="utf-8") as handle:
+        await handle.write(json.dumps(result, indent=2))
+
+
+if __name__ == "__main__":
+    create_app().run(debug=True, host="127.0.0.1", port=5000)
