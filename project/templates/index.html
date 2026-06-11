@@ -187,8 +187,11 @@
 
       async function loadVideoElement(videoElementId, downloadLinkId, endpoint, filename) {
         const response = await fetch(endpoint, { cache: "no-store" });
-        if (!response.ok) {
+        const contentType = response.headers.get("content-type") || "";
+        if (!response.ok || !contentType.includes("video/")) {
           document.getElementById(downloadLinkId).style.display = "none";
+          document.getElementById(videoElementId).removeAttribute("src");
+          document.getElementById(videoElementId).load();
           return false;
         }
         const blob = await response.blob();
@@ -249,12 +252,20 @@
         renderEvents(data.events || []);
         if (data.output_video && latestVideoUrl !== data.output_video) {
           latestVideoUrl = data.output_video;
-          await loadVideoElement("outputVideo", "outputDownload", "/api/video/latest?ts=" + Date.now(), "annotated-output.mp4");
-          document.getElementById("videoHint").textContent = "Play the annotated output video below.";
+          const loaded = await loadVideoElement("outputVideo", "outputDownload", "/api/video/latest?ts=" + Date.now(), "annotated-output.mp4");
+          if (!loaded) {
+            document.getElementById("videoHint").textContent = "Annotated video is not ready or the server returned a non-video response.";
+          } else {
+            document.getElementById("videoHint").textContent = "Play the annotated output video below.";
+          }
         }
         if (data.highlight_clip) {
-          await loadVideoElement("clipVideo", "clipDownload", "/api/clip/latest?ts=" + Date.now(), "highlight-clip.mp4");
-          document.getElementById("clipHint").textContent = "Highlight clip for the most important event.";
+          const loaded = await loadVideoElement("clipVideo", "clipDownload", "/api/clip/latest?ts=" + Date.now(), "highlight-clip.mp4");
+          if (!loaded) {
+            document.getElementById("clipHint").textContent = "Highlight clip is not ready or the server returned a non-video response.";
+          } else {
+            document.getElementById("clipHint").textContent = "Highlight clip for the most important event.";
+          }
         }
       }
 
