@@ -98,6 +98,8 @@ def create_app() -> Flask:
             try:
                 with path.open("r", encoding="utf-8") as handle:
                     payload = json.load(handle)
+                if "narrative" not in payload:
+                    payload["narrative"] = _build_narrative_summary(payload)
                 app.config["LATEST_RESULT"] = payload
                 return jsonify(payload)
             except Exception:
@@ -178,13 +180,15 @@ def _process_video(app: Flask, video_path: str, summary_path: str, annotated_vid
                     await db_writer.enqueue(event)
                     collected.append(event.model_dump(mode="json"))
             logger.info("job_completed frames=%s events=%s", frame_counter, len(collected))
-            return {
+            result = {
                 "events": collected,
                 "status": "completed",
                 "frames_processed": frame_counter,
                 "output_video": annotated_video_path,
                 "event_counts": _build_event_counts(collected),
             }
+            result["narrative"] = _build_narrative_summary(result)
+            return result
         except Exception as exc:
             logger.exception("job_failed video_path=%s", video_path)
             error_payload = {"status": "failed", "error": str(exc), "video": video_path}
@@ -213,6 +217,29 @@ def _build_event_counts(events: list[dict[str, Any]]) -> dict[str, int]:
         event_type = str(event.get("event_type", "unknown"))
         counts[event_type] = counts.get(event_type, 0) + 1
     return counts
+
+
+def _build_narrative_summary(result: dict[str, Any]) -> dict[str, Any]:
+    """Create a readable summary from structured events."""
+
+    events = result.get("events", [])
+    counts = _build_event_counts(events)
+    dominant_event = None
+    if counts:
+        dominant_event = max(counts.items(), key=lambda item: item[1])[0]
+    readable_map = {
+        "crowd_count": "Crowd monitoring",
+        "crowd_surge": "Crowd surge",
+        "fight": "Possible fight",
+        "fall": "Possible fall",
+        "loitering": "Loitering",
+    }
+    narrative = readable_map.get(dominant_event, "General activity") if dominant_event else "No notable incident"
+    return {
+        "title": narrative,
+        "dominant_event": dominant_event,
+        "counts": counts,
+    }
 
 
 def _annotate_frame(frame: np.ndarray, detections: list[Any], tracks: list[Any], events: list[AnalyticsEvent]) -> np.ndarray:

@@ -78,9 +78,13 @@ class IncidentDetector:
         """Detect crowd surge inside configured ROIs."""
 
         events: list[AnalyticsEvent] = []
-        for zone in self._roi_zones:
-            polygon = zone.get("polygon", [])
-            inside_tracks = [track for track in tracks if point_in_polygon(bbox_center(track.bbox), polygon)]
+        zones = self._roi_zones or [{"name": "full_frame", "polygon": None, "surge_threshold": 10}]
+        for zone in zones:
+            polygon = zone.get("polygon")
+            if polygon:
+                inside_tracks = [track for track in tracks if point_in_polygon(bbox_center(track.bbox), polygon)]
+            else:
+                inside_tracks = list(tracks)
             if len(inside_tracks) <= int(zone.get("surge_threshold", 10)):
                 continue
             mean_velocity = sum(track.velocity for track in inside_tracks) / max(1, len(inside_tracks))
@@ -116,5 +120,4 @@ class IncidentDetector:
         """Create an analytics event."""
 
         return AnalyticsEvent(timestamp=datetime.now(timezone.utc), frame_index=frame_idx, camera_id=self._camera_id, event_type=event_type, track_ids=track_ids, person_count=person_count, confidence=confidence, roi_zone=roi_zone, metadata=metadata or {})
-
 
