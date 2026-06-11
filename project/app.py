@@ -182,6 +182,7 @@ def _process_video(app: Flask, video_path: str, summary_path: str, annotated_vid
             height = int(video_capture.get(cv2.CAP_PROP_FRAME_HEIGHT) or 0)
             video_writer = None
             final_annotated_video_path = annotated_video_path
+            final_highlight_clip_path = highlight_clip_path
             if width <= 0 or height <= 0:
                 sample_ok, sample_frame = video_capture.read()
                 if not sample_ok:
@@ -225,18 +226,19 @@ def _process_video(app: Flask, video_path: str, summary_path: str, annotated_vid
                 "status": "completed",
                 "frames_processed": frame_counter,
                 "output_video": final_annotated_video_path,
-                "highlight_clip": highlight_clip_path,
+                "highlight_clip": final_highlight_clip_path,
                 "event_counts": _build_event_counts(collected),
             }
             result["key_incidents"] = _select_key_incidents(incident_rankings)
-            _write_highlight_clip(video_path, highlight_clip_path, result["key_incidents"])
-            if not Path(highlight_clip_path).exists() or Path(highlight_clip_path).stat().st_size < 1024:
-                highlight_fallback = str(Path(highlight_clip_path).with_suffix(".avi"))
+            _write_highlight_clip(video_path, final_highlight_clip_path, result["key_incidents"])
+            if not Path(final_highlight_clip_path).exists() or Path(final_highlight_clip_path).stat().st_size < 1024:
+                highlight_fallback = str(Path(final_highlight_clip_path).with_suffix(".avi"))
                 logger.info("highlight_writer_fallback=%s", highlight_fallback)
                 _write_highlight_clip(video_path, highlight_fallback, result["key_incidents"])
-                highlight_clip_path = highlight_fallback
+                final_highlight_clip_path = highlight_fallback
+                result["highlight_clip"] = final_highlight_clip_path
             result["output_video_ready"] = Path(final_annotated_video_path).exists() and Path(final_annotated_video_path).stat().st_size >= 1024
-            result["highlight_clip_ready"] = Path(highlight_clip_path).exists() and Path(highlight_clip_path).stat().st_size >= 1024
+            result["highlight_clip_ready"] = Path(final_highlight_clip_path).exists() and Path(final_highlight_clip_path).stat().st_size >= 1024
             result["narrative"] = _build_narrative_summary(result)
             return result
         except Exception as exc:
