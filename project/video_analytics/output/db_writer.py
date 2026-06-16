@@ -31,7 +31,7 @@ class DBWriter:
     async def enqueue(self, event: AnalyticsEvent) -> None:
         """Queue an event for batch insertion."""
 
-        self._buffer.append(event.model_dump(mode="json"))
+        self._buffer.append(event.  model_dump(mode="json"))
         if len(self._buffer) >= 50:
             await self.flush()
 

@@ -73,3 +73,20 @@ Open the following file directly in any modern web browser:
    ```bash
    pytest tests/
    ```
+
+---
+
+## API Handoff Docs
+
+If you are integrating the frontend or handing this off to another team, start here:
+
+- `docs/API_INTEGRATION_GUIDE.md`
+- `docs/ENVIRONMENT_GUIDE.md`
+
+These docs list:
+
+- all active Flask endpoints
+- the older FastAPI job endpoints
+- request/response shapes
+- environment variable paths
+- output file locations
