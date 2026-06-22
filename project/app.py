@@ -27,6 +27,7 @@ from video_analytics.pipeline.detector import Detector
 from video_analytics.pipeline.incident import IncidentDetector
 from video_analytics.pipeline.snapshot import SnapshotSaver
 from video_analytics.pipeline.tracker import Tracker
+from video_analytics.pipeline.vlm_summary import VLMVideoSummarizer
 
 
 logger = logging.getLogger(__name__)
@@ -71,7 +72,7 @@ def create_app() -> Flask:
         app.config["LATEST_SUMMARY_PATH"] = str(summary_path)
         app.config["LATEST_VIDEO_PATH"] = str(video_path)
         app.config["LATEST_CLIP_PATH"] = str(highlight_clip_path)
-        app.config["LATEST_RESULT"] = {"status": "processing", "video": str(video_path), "summary": str(summary_path), "output_video": str(video_path), "highlight_clip": str(highlight_clip_path)}
+        app.config["LATEST_RESULT"] = {"status": "processing", "video": str(video_path), "summary": str(summary_path), "output_video": str(video_path), "highlight_clip": str(highlight_clip_path), "video_summary": None}
         threading.Thread(
             target=_process_video,
             args=(app, str(video_path), str(summary_path), str(highlight_clip_path), settings, publisher),
@@ -171,6 +172,7 @@ def _process_video(app: Flask, video_path: str, summary_path: str, highlight_cli
                 settings.FIGHT_COOLDOWN_SECONDS,
             )
             snapshot = SnapshotSaver(settings.SNAPSHOT_DIR)
+            vlm_summarizer = VLMVideoSummarizer(settings.OLLAMA_URL, settings.OLLAMA_VLM_MODEL)
             collected: list[dict[str, Any]] = []
             incident_rankings: list[dict[str, Any]] = []
             frame_counter = 0
@@ -203,6 +205,7 @@ def _process_video(app: Flask, video_path: str, summary_path: str, highlight_cli
                 "highlight_clip": final_highlight_clip_path,
                 "event_counts": _build_event_counts(collected),
             }
+            result["video_summary"] = vlm_summarizer.summarize_video(video_path)
             result["key_incidents"] = _select_key_incidents(incident_rankings)
             _write_highlight_clip(video_path, final_highlight_clip_path, result["key_incidents"])
             if not Path(final_highlight_clip_path).exists() or Path(final_highlight_clip_path).stat().st_size < 1024:
@@ -337,6 +340,7 @@ def _build_narrative_summary(result: dict[str, Any]) -> dict[str, Any]:
         "importance": scored_events.get(dominant_event, 0.0) if dominant_event else 0.0,
         "counts": counts,
         "top_events": top_types,
+        "video_summary": result.get("video_summary"),
     }
 
 

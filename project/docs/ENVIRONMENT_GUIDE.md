@@ -23,6 +23,8 @@ Used by `project/app.py` and the `video_analytics` package.
 - `CAMERA_ID`: camera label used in the event payloads
 - `MONGODB_URL`: MongoDB connection string
 - `MONGODB_DB`: MongoDB database name
+- `OLLAMA_URL`: Ollama base URL, usually `http://localhost:11434`
+- `OLLAMA_VLM_MODEL`: multimodal model name, set to `blaifa/InternVL3_5:8b`
 - `FRAME_SKIP`: process every Nth frame
 - `DETECTION_CONFIDENCE`: detector confidence threshold
 - `REID_EVERY_N_FRAMES`: tracker re-identification interval
@@ -91,4 +93,3 @@ CROWD_COUNT_THRESHOLD=10
 FALL_COOLDOWN_SECONDS=5
 FIGHT_COOLDOWN_SECONDS=10
 ```
-

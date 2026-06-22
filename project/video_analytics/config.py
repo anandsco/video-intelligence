@@ -39,6 +39,8 @@ class Settings(BaseSettings):
     ROI_ZONES: str = "[]"
     MONGODB_URL: str = "mongodb://localhost:27017"
     MONGODB_DB: str = "video_analytics"
+    OLLAMA_URL: str = "http://localhost:11434"
+    OLLAMA_VLM_MODEL: str = "blaifa/InternVL3_5:8b"
     LOITER_SECONDS: int = 30
     SURGE_VELOCITY_THRESHOLD: float = 8.0
     CROWD_COUNT_THRESHOLD: int = 10

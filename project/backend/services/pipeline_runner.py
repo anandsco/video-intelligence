@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 from typing import Callable, Dict, List
-
+ 
 from models.schema import FrameInsight, PipelineResult
 from pipeline.frame_extractor import extract_frames
 from pipeline.metadata import extract_metadata
