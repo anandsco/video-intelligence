@@ -66,8 +66,9 @@ Open the following file directly in any modern web browser:
 2. **Run Ollama for VLM analysis (Optional)**:
    Make sure Ollama is installed and running locally, then pull the required model:
    ```bash
-   ollama pull llama3.2-vision
+   ollama pull blaifa/InternVL3_5:8b
    ```
+   The Flask dashboard uses this model to generate the text summary shown in the UI.
 3. **Run unit tests**:
    You can verify all components using pytest:
    ```bash

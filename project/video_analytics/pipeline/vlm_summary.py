@@ -26,8 +26,10 @@ class VLMVideoSummarizer:
     def summarize_video(self, video_path: str, max_frames: int = 8) -> str:
         """Sample frames and ask Ollama to describe the video in text."""
 
+        logger.info("vlm_summary_start video_path=%s model=%s", video_path, self._model)
         frames = self._sample_frames(Path(video_path), max_frames=max_frames)
         if not frames:
+            logger.warning("vlm_summary_no_frames video_path=%s", video_path)
             return "The uploaded video could not be summarized visually."
 
         prompt = (
@@ -49,13 +51,17 @@ class VLMVideoSummarizer:
                         }
                     ],
                     "stream": False,
-                    "options": {"temperature": 0.2},
+                    "options": {
+                        "temperature": 0.2,
+                        "num_predict": 256,
+                    },
                 },
                 timeout=self._timeout,
             )
             response.raise_for_status()
             data = response.json()
             text = data.get("message", {}).get("content", "").strip()
+            logger.info("vlm_summary_complete video_path=%s chars=%s", video_path, len(text))
             return text or "The video contains notable activity, but a detailed VLM summary was unavailable."
         except Exception as exc:
             logger.warning("VLM video summary failed: %s", exc)

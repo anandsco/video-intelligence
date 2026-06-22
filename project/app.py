@@ -206,6 +206,7 @@ def _process_video(app: Flask, video_path: str, summary_path: str, highlight_cli
                 "event_counts": _build_event_counts(collected),
             }
             result["video_summary"] = vlm_summarizer.summarize_video(video_path)
+            result["summary_status"] = "generated" if result["video_summary"] else "missing"
             result["key_incidents"] = _select_key_incidents(incident_rankings)
             _write_highlight_clip(video_path, final_highlight_clip_path, result["key_incidents"])
             if not Path(final_highlight_clip_path).exists() or Path(final_highlight_clip_path).stat().st_size < 1024:
