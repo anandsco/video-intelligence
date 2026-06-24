@@ -54,14 +54,16 @@
       .chips { display: flex; gap: 8px; flex-wrap: wrap; }
       .chip { padding: 5px 9px; border-radius: 999px; background: rgba(99,164,255,.12); color: #dceaff; font-size: 12px; border: 1px solid rgba(99,164,255,.22); }
       .summary { display: grid; gap: 12px; }
-      .density-card { display: grid; gap: 12px; }
+      .density-card { display: grid; gap: 14px; padding: 20px; background: linear-gradient(180deg, rgba(21,42,74,.96), rgba(9,16,29,.96)); border: 1px solid rgba(99,164,255,.18); box-shadow: 0 22px 60px rgba(0,0,0,.32); }
       .density-toolbar { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; align-items: center; }
       .density-controls { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-      .density-controls input[type=range] { width: 220px; }
-      .density-canvas-wrap { overflow-x: auto; border-radius: 14px; border: 1px solid var(--border); background: rgba(0,0,0,.16); }
-      #densityCanvas { display: block; min-width: 100%; height: 220px; }
-      .alert-list { display: grid; gap: 8px; max-height: 170px; overflow: auto; }
-      .alert-item { padding: 10px 12px; border-radius: 12px; border: 1px solid rgba(255,107,107,.25); background: rgba(255,107,107,.08); color: #ffdede; font-size: 13px; }
+      .density-controls input[type=range] { width: 280px; accent-color: #ff6b6b; }
+      .density-canvas-wrap { overflow-x: auto; border-radius: 18px; border: 1px solid rgba(99,164,255,.22); background: linear-gradient(180deg, rgba(3,9,18,.78), rgba(11,20,34,.88)); padding: 12px; }
+      #densityCanvas { display: block; min-width: 100%; height: 320px; }
+      .alert-list { display: grid; gap: 10px; max-height: 260px; overflow: auto; }
+      .alert-item { padding: 14px 16px; border-radius: 16px; border: 1px solid rgba(255,107,107,.4); background: linear-gradient(180deg, rgba(255,107,107,.16), rgba(255,107,107,.06)); color: #ffe1e1; font-size: 14px; box-shadow: 0 10px 24px rgba(255,107,107,.12); }
+      .alert-item strong { color: #fff; font-size: 15px; }
+      .alert-item .muted { color: #ffd2d2; margin-top: 6px; }
       pre { white-space: pre-wrap; word-break: break-word; margin: 0; color: #d9e5fb; background: rgba(0,0,0,.15); padding: 12px; border-radius: 12px; border: 1px solid var(--border); max-height: 340px; overflow: auto; }
       .muted { color: var(--muted); }
       @media (max-width: 1100px) {
@@ -128,7 +130,7 @@
               </div>
             </div>
             <div class="density-canvas-wrap">
-              <canvas id="densityCanvas" width="1200" height="220"></canvas>
+              <canvas id="densityCanvas" width="1600" height="320"></canvas>
             </div>
             <div class="alert-list" id="densityAlerts">
               <div class="muted">No threshold alerts yet.</div>
@@ -265,17 +267,17 @@
           document.getElementById("densityMeta").textContent = "Waiting for analysis results.";
           return;
         }
-        const width = Math.max(1200, samples.length * 16);
+        const width = Math.max(1600, samples.length * 18);
         canvas.width = width;
-        canvas.height = 220;
+        canvas.height = 320;
         const maxCount = Math.max(threshold + 5, ...samples.map((sample) => Number(sample.person_count || 0)));
-        const padding = 24;
-        const chartTop = 24;
-        const chartHeight = 150;
+        const padding = 34;
+        const chartTop = 34;
+        const chartHeight = 220;
         ctx.clearRect(0, 0, width, canvas.height);
-        ctx.fillStyle = "rgba(255,255,255,0.04)";
+        ctx.fillStyle = "rgba(255,255,255,0.03)";
         ctx.fillRect(0, 0, width, canvas.height);
-        ctx.strokeStyle = "rgba(255,255,255,0.08)";
+        ctx.strokeStyle = "rgba(255,255,255,0.09)";
         ctx.beginPath();
         for (let i = 0; i <= 5; i += 1) {
           const y = chartTop + (chartHeight / 5) * i;
@@ -283,21 +285,25 @@
           ctx.lineTo(width - padding, y);
         }
         ctx.stroke();
+        ctx.fillStyle = "rgba(255,255,255,0.55)";
+        ctx.font = "14px Inter, system-ui, sans-serif";
+        ctx.fillText("People detected", 20, 24);
+        ctx.fillText("Threshold", 20, canvas.height - 18);
         const points = samples.map((sample, index) => {
           const x = padding + (index / Math.max(1, samples.length - 1)) * (width - padding * 2);
           const y = chartTop + chartHeight - (Number(sample.person_count || 0) / maxCount) * chartHeight;
           return { x, y, sample };
         });
         ctx.strokeStyle = "#63a4ff";
-        ctx.lineWidth = 3;
+        ctx.lineWidth = 4;
         ctx.beginPath();
         points.forEach((point, index) => {
           if (index === 0) ctx.moveTo(point.x, point.y);
           else ctx.lineTo(point.x, point.y);
         });
         ctx.stroke();
-        ctx.strokeStyle = "rgba(255,107,107,0.85)";
-        ctx.setLineDash([8, 6]);
+        ctx.strokeStyle = "rgba(255,107,107,0.92)";
+        ctx.setLineDash([10, 7]);
         const thresholdY = chartTop + chartHeight - (threshold / maxCount) * chartHeight;
         ctx.beginPath();
         ctx.moveTo(padding, thresholdY);
@@ -308,14 +314,14 @@
           const crossed = Number(point.sample.person_count || 0) >= threshold;
           ctx.fillStyle = crossed ? "#ff6b6b" : "#63a4ff";
           ctx.beginPath();
-          ctx.arc(point.x, point.y, 4, 0, Math.PI * 2);
+          ctx.arc(point.x, point.y, 5, 0, Math.PI * 2);
           ctx.fill();
         });
         alerts.forEach((sample) => {
           const match = points.find((point) => point.sample.frame_index === sample.frame_index);
           if (!match) return;
           ctx.fillStyle = "#ff6b6b";
-          ctx.fillRect(match.x - 2, match.y - 24, 4, 18);
+          ctx.fillRect(match.x - 2, match.y - 30, 4, 22);
         });
         document.getElementById("densityMeta").textContent = `Frames tracked: ${samples.length}. Red alerts: ${alerts.length}.`;
       }
