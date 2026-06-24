@@ -46,14 +46,14 @@ End-to-end local system with a Flask backend and browser dashboard.
 ### Running the Flask Server
 To launch the Flask server:
 ```bash
-cd project/backend
+cd project
 python app.py
 ```
-The Flask backend runs at `http://127.0.0.1:5001`.
+The Flask dashboard runs at `http://127.0.0.1:5000`.
 
 ### Open the Frontend
-Open the following file directly in any modern web browser:
-- `project/frontend/index.html`
+Open the dashboard in your browser:
+- `http://127.0.0.1:5000`
 
 ---
 
@@ -61,6 +61,7 @@ Open the following file directly in any modern web browser:
 
 1. **Install Python dependencies**:
    ```bash
+   cd project
    pip install -r requirements.txt
    ```
 2. **Run Ollama for VLM analysis (Optional)**:
@@ -69,11 +70,10 @@ Open the following file directly in any modern web browser:
    ollama pull blaifa/InternVL3_5:8b
    ```
    The Flask dashboard uses this model to generate the text summary shown in the UI.
-3. **Run unit tests**:
-   You can verify all components using pytest:
-   ```bash
-   pytest tests/
-   ```
+3. **Configure `.env`**:
+   - copy `project/.env.example` to `project/.env`
+   - set `YOLO_MODEL_PATH` to your `best.pt`
+   - set `MONGODB_URL`, `MONGODB_DB`, and Ollama values
 
 ---
 

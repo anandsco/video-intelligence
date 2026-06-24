@@ -50,6 +50,12 @@ def create_app() -> Flask:
     app.config["LATEST_VIDEO_PATH"] = None
     app.config["LATEST_CLIP_PATH"] = None
     app.config["LATEST_RESULT"] = None
+    app.config["CROWD_COUNT_THRESHOLD"] = settings.CROWD_COUNT_THRESHOLD
+    app.config["DENSITY_CURVE_WINDOW"] = 240
+    app.config["DENSITY_CURVE_SMOOTHING"] = 0.35
+    app.config["DENSITY_CURVE_MIN"] = 1
+    app.config["DENSITY_CURVE_MAX"] = 100
+    app.config["DENSITY_CURVE_STEP"] = 1
 
     @app.get("/")
     def index() -> str:
@@ -72,13 +78,101 @@ def create_app() -> Flask:
         app.config["LATEST_SUMMARY_PATH"] = str(summary_path)
         app.config["LATEST_VIDEO_PATH"] = str(video_path)
         app.config["LATEST_CLIP_PATH"] = str(highlight_clip_path)
-        app.config["LATEST_RESULT"] = {"status": "processing", "video": str(video_path), "summary": str(summary_path), "output_video": str(video_path), "highlight_clip": str(highlight_clip_path), "video_summary": None}
+        app.config["LATEST_RESULT"] = {"status": "processing", "video": str(video_path), "summary": str(summary_path), "output_video": str(video_path), "highlight_clip": str(highlight_clip_path), "video_summary": None, "density_samples": [], "crowd_threshold": app.config.get("CROWD_COUNT_THRESHOLD", settings.CROWD_COUNT_THRESHOLD)}
         threading.Thread(
             target=_process_video,
             args=(app, str(video_path), str(summary_path), str(highlight_clip_path), settings, publisher),
             daemon=True,
         ).start()
-        return jsonify({"status": "processing", "video": str(video_path), "summary": str(summary_path), "output_video": str(video_path), "highlight_clip": str(highlight_clip_path)})
+        return jsonify({"status": "processing", "video": str(video_path), "summary": str(summary_path), "output_video": str(video_path), "highlight_clip": str(highlight_clip_path), "crowd_threshold": app.config.get("CROWD_COUNT_THRESHOLD", settings.CROWD_COUNT_THRESHOLD)})
+
+    @app.get("/api/config")
+    def get_config():
+        return jsonify(_dashboard_config_payload(app, settings))
+
+    @app.post("/api/config/threshold")
+    def set_threshold():
+        payload = request.get_json(silent=True) or {}
+        threshold = payload.get("crowd_threshold")
+        if threshold is None:
+            return jsonify({"error": "crowd_threshold required"}), 400
+        try:
+            threshold_value = int(threshold)
+        except (TypeError, ValueError):
+            return jsonify({"error": "crowd_threshold must be an integer"}), 400
+        threshold_value = max(1, threshold_value)
+        app.config["CROWD_COUNT_THRESHOLD"] = threshold_value
+        latest_result = app.config.get("LATEST_RESULT")
+        if isinstance(latest_result, dict):
+            latest_result["crowd_threshold"] = threshold_value
+            if latest_result.get("status") == "completed":
+                latest_result["density_alerts"] = _build_density_alerts(latest_result.get("density_samples", []), threshold_value)
+        return jsonify({"status": "updated", "crowd_threshold": threshold_value})
+
+    @app.get("/api/density/latest")
+    def density_latest():
+        latest_result = app.config.get("LATEST_RESULT")
+        if not isinstance(latest_result, dict):
+            return jsonify({"error": "no analysis available yet"}), 404
+        return jsonify(
+            {
+                "crowd_threshold": latest_result.get("crowd_threshold", app.config.get("CROWD_COUNT_THRESHOLD", settings.CROWD_COUNT_THRESHOLD)),
+                "density_curve": latest_result.get("density_samples", []),
+                "density_alerts": latest_result.get("density_alerts", []),
+                "density_window": app.config.get("DENSITY_CURVE_WINDOW"),
+                "density_smoothing": app.config.get("DENSITY_CURVE_SMOOTHING"),
+                "threshold_params": {
+                    "min": app.config.get("DENSITY_CURVE_MIN"),
+                    "max": app.config.get("DENSITY_CURVE_MAX"),
+                    "step": app.config.get("DENSITY_CURVE_STEP"),
+                    "current": app.config.get("CROWD_COUNT_THRESHOLD", settings.CROWD_COUNT_THRESHOLD),
+                },
+            }
+        )
+
+    @app.get("/api/config/thresholds")
+    def get_thresholds():
+        return jsonify(
+            {
+                "crowd_threshold": app.config.get("CROWD_COUNT_THRESHOLD", settings.CROWD_COUNT_THRESHOLD),
+                "density_window": app.config.get("DENSITY_CURVE_WINDOW"),
+                "density_smoothing": app.config.get("DENSITY_CURVE_SMOOTHING"),
+                "min": app.config.get("DENSITY_CURVE_MIN"),
+                "max": app.config.get("DENSITY_CURVE_MAX"),
+                "step": app.config.get("DENSITY_CURVE_STEP"),
+            }
+        )
+
+    @app.post("/api/config/thresholds")
+    def set_thresholds():
+        payload = request.get_json(silent=True) or {}
+        updates: dict[str, Any] = {}
+        for key, config_key, cast, default_min, default_max in [
+            ("crowd_threshold", "CROWD_COUNT_THRESHOLD", int, 1, None),
+            ("density_window", "DENSITY_CURVE_WINDOW", int, 10, 2000),
+            ("density_smoothing", "DENSITY_CURVE_SMOOTHING", float, 0.0, 1.0),
+            ("min", "DENSITY_CURVE_MIN", int, 1, None),
+            ("max", "DENSITY_CURVE_MAX", int, 1, None),
+            ("step", "DENSITY_CURVE_STEP", int, 1, None),
+        ]:
+            if key not in payload:
+                continue
+            try:
+                value = cast(payload[key])
+            except (TypeError, ValueError):
+                return jsonify({"error": f"{key} has an invalid value"}), 400
+            if default_min is not None:
+                value = max(default_min, value)
+            if default_max is not None:
+                value = min(default_max, value)
+            app.config[config_key] = value
+            updates[key] = value
+        latest_result = app.config.get("LATEST_RESULT")
+        if isinstance(latest_result, dict) and "crowd_threshold" in updates:
+            latest_result["crowd_threshold"] = updates["crowd_threshold"]
+            if latest_result.get("status") == "completed":
+                latest_result["density_alerts"] = _build_density_alerts(latest_result.get("density_samples", []), int(updates["crowd_threshold"]))
+        return jsonify({"status": "updated", **_dashboard_config_payload(app, settings)})
 
     @app.get("/api/events")
     def events():
@@ -175,6 +269,7 @@ def _process_video(app: Flask, video_path: str, summary_path: str, highlight_cli
             vlm_summarizer = VLMVideoSummarizer(settings.OLLAMA_URL, settings.OLLAMA_VLM_MODEL)
             collected: list[dict[str, Any]] = []
             incident_rankings: list[dict[str, Any]] = []
+            density_samples: list[dict[str, Any]] = []
             frame_counter = 0
             final_highlight_clip_path = highlight_clip_path
             async for frame_idx, frame in capture.frames():
@@ -189,6 +284,16 @@ def _process_video(app: Flask, video_path: str, summary_path: str, highlight_cli
                 count_event = build_count_event(settings.CAMERA_ID, tracks, frame_idx, settings.CROWD_COUNT_THRESHOLD)
                 events = ([count_event] if count_event else []) + incidents
                 logger.info("events_built frame_idx=%s events=%s", frame_idx, len(events))
+                current_people = len(tracks)
+                primary_action = _infer_primary_action(events)
+                density_samples.append({
+                    "frame_index": frame_idx,
+                    "person_count": current_people,
+                    "action": primary_action,
+                    "threshold": app.config.get("CROWD_COUNT_THRESHOLD", settings.CROWD_COUNT_THRESHOLD),
+                    "threshold_crossed": current_people >= int(app.config.get("CROWD_COUNT_THRESHOLD", settings.CROWD_COUNT_THRESHOLD)),
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                })
                 for event in events:
                     event.snapshot_path = await snapshot.save(frame, event)
                     await publisher.publish(event)
@@ -204,10 +309,13 @@ def _process_video(app: Flask, video_path: str, summary_path: str, highlight_cli
                 "output_video": video_path,
                 "highlight_clip": final_highlight_clip_path,
                 "event_counts": _build_event_counts(collected),
+                "density_samples": density_samples,
+                "crowd_threshold": app.config.get("CROWD_COUNT_THRESHOLD", settings.CROWD_COUNT_THRESHOLD),
             }
             result["video_summary"] = vlm_summarizer.summarize_video(video_path)
             result["summary_status"] = "generated" if result["video_summary"] else "missing"
             result["key_incidents"] = _select_key_incidents(incident_rankings)
+            result["density_alerts"] = _build_density_alerts(density_samples, int(result["crowd_threshold"]))
             _write_highlight_clip(video_path, final_highlight_clip_path, result["key_incidents"])
             if not Path(final_highlight_clip_path).exists() or Path(final_highlight_clip_path).stat().st_size < 1024:
                 highlight_fallback = str(Path(final_highlight_clip_path).with_suffix(".avi"))
@@ -343,6 +451,52 @@ def _build_narrative_summary(result: dict[str, Any]) -> dict[str, Any]:
         "top_events": top_types,
         "video_summary": result.get("video_summary"),
     }
+
+
+def _dashboard_config_payload(app: Flask, settings: Settings) -> dict[str, Any]:
+    """Return the dashboard density and threshold configuration."""
+
+    return {
+        "crowd_threshold": app.config.get("CROWD_COUNT_THRESHOLD", settings.CROWD_COUNT_THRESHOLD),
+        "density_window": app.config.get("DENSITY_CURVE_WINDOW"),
+        "density_smoothing": app.config.get("DENSITY_CURVE_SMOOTHING"),
+        "thresholds": {
+            "min": app.config.get("DENSITY_CURVE_MIN"),
+            "max": app.config.get("DENSITY_CURVE_MAX"),
+            "step": app.config.get("DENSITY_CURVE_STEP"),
+        },
+    }
+
+
+def _infer_primary_action(events: list[AnalyticsEvent]) -> str:
+    """Infer the most important action label for a frame."""
+
+    if not events:
+        return "crowd_monitoring"
+    priority = [EventType.FIGHT, EventType.FALL, EventType.CROWD_SURGE, EventType.LOITERING, EventType.CROWD_COUNT]
+    for event_type in priority:
+        for event in events:
+            if event.event_type == event_type:
+                return event.event_type.value
+    return events[0].event_type.value
+
+
+def _build_density_alerts(samples: list[dict[str, Any]], threshold: int) -> list[dict[str, Any]]:
+    """Compute the moments where the crowd density crosses the threshold."""
+
+    alerts: list[dict[str, Any]] = []
+    previous_count = 0
+    for sample in samples:
+        person_count = int(sample.get("person_count", 0))
+        if previous_count < threshold <= person_count:
+            alerts.append({
+                "frame_index": sample.get("frame_index"),
+                "person_count": person_count,
+                "timestamp": sample.get("timestamp"),
+                "action": sample.get("action"),
+            })
+        previous_count = person_count
+    return alerts
 
 
 def _annotate_frame(frame: np.ndarray, detections: list[Any], tracks: list[Any], events: list[AnalyticsEvent]) -> np.ndarray:

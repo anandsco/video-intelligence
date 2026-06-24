@@ -263,6 +263,154 @@ Clears in-memory dashboard state.
 
 ---
 
+### `GET /api/config`
+
+Returns the current dashboard configuration.
+
+#### Response
+
+```json
+{
+  "crowd_threshold": 10,
+  "density_window": 240,
+  "density_smoothing": 0.35,
+  "thresholds": {
+    "min": 1,
+    "max": 100,
+    "step": 1
+  }
+}
+```
+
+#### Use
+
+- Frontend loads the current density threshold on page refresh
+- Useful for showing the active crowd threshold next to the density curve
+- Use `density_window` and `density_smoothing` to control the curve rendering behavior
+
+---
+
+### `GET /api/config/thresholds`
+
+Returns all threshold-related controls used by the dashboard.
+
+#### Response
+
+```json
+{
+  "crowd_threshold": 10,
+  "density_window": 240,
+  "density_smoothing": 0.35,
+  "min": 1,
+  "max": 100,
+  "step": 1
+}
+```
+
+#### Use
+
+- Lets the frontend initialize the slider and density controls in one request
+- Helpful if the UI wants to load all threshold controls at startup
+
+---
+
+### `POST /api/config/threshold`
+
+Updates the crowd density threshold used by the dashboard UI.
+
+#### Request body
+
+```json
+{
+  "crowd_threshold": 15
+}
+```
+
+#### Response
+
+```json
+{
+  "status": "updated",
+  "crowd_threshold": 15
+}
+```
+
+#### Use
+
+- Lets the frontend update the red-alert threshold without reloading the page
+- The density curve can redraw immediately against the stored frame samples
+
+---
+
+### `POST /api/config/thresholds`
+
+Updates one or more density-control parameters.
+
+#### Request body
+
+```json
+{
+  "crowd_threshold": 15,
+  "density_window": 300,
+  "density_smoothing": 0.5,
+  "min": 1,
+  "max": 120,
+  "step": 1
+}
+```
+
+#### Response
+
+```json
+{
+  "status": "updated",
+  "crowd_threshold": 15,
+  "density_window": 300,
+  "density_smoothing": 0.5,
+  "thresholds": {
+    "min": 1,
+    "max": 120,
+    "step": 1
+  }
+}
+```
+
+#### Use
+
+- Frontend can update the curve window, smoothing, and slider bounds from one endpoint
+- Keeps all density-tuning controls in sync
+
+---
+
+### `GET /api/density/latest`
+
+Returns the latest density-series data for the current analysis run.
+
+#### Response
+
+```json
+{
+  "crowd_threshold": 10,
+  "density_curve": [],
+  "density_alerts": [],
+  "density_window": 240,
+  "density_smoothing": 0.35,
+  "threshold_params": {
+    "min": 1,
+    "max": 100,
+    "step": 1,
+    "current": 10
+  }
+}
+```
+
+#### Use
+
+- Feed the density curve UI without parsing the full summary payload
+- Render alerts, threshold crossings, and per-frame crowd counts
+
+---
+
 ## Event Schema
 
 All events returned by the Flask API are `AnalyticsEvent` objects.

@@ -13,6 +13,7 @@ This file documents where `.env` lives and what each variable is used for.
 1. Copy `project/.env.example` to `project/.env`
 2. Fill in the values for your machine
 3. Restart the backend after every env change
+4. If you want video summaries, make sure Ollama is running locally and `blaifa/InternVL3_5:8b` is pulled
 
 ## Flask dashboard variables
 
@@ -35,6 +36,12 @@ Used by `project/app.py` and the `video_analytics` package.
 - `CROWD_COUNT_THRESHOLD`: minimum number of people before a crowd-count event is emitted
 - `FALL_COOLDOWN_SECONDS`: per-track fall cooldown
 - `FIGHT_COOLDOWN_SECONDS`: per-pair fight cooldown
+
+## Dashboard Threshold Control
+
+- The UI exposes a crowd-threshold slider for the density curve
+- It does not change the trained model; it only changes the red-alert level used for visualization and alerting
+- The backend also exposes `GET /api/config`, `GET /api/config/thresholds`, `POST /api/config/threshold`, `POST /api/config/thresholds`, and `GET /api/density/latest` for frontend integrations
 
 ## FastAPI pipeline variables
 
@@ -82,6 +89,8 @@ VIDEO_SOURCE=
 CAMERA_ID=cam_01
 MONGODB_URL=mongodb://localhost:27017
 MONGODB_DB=video_analytics
+OLLAMA_URL=http://localhost:11434
+OLLAMA_VLM_MODEL=blaifa/InternVL3_5:8b
 FRAME_SKIP=2
 DETECTION_CONFIDENCE=0.4
 REID_EVERY_N_FRAMES=5
