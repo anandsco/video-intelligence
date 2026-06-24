@@ -96,6 +96,25 @@
             </div>
             <div class="muted" id="uploadInfo">Choose a local video file. The app will generate event clips and a structured event summary.</div>
           </div>
+          <div class="metric density-card" style="margin-top: 16px;">
+            <div class="density-toolbar">
+              <div>
+                <div class="label">Density Curve</div>
+                <div class="muted" id="densityMeta">Scroll the curve and adjust the threshold.</div>
+              </div>
+              <div class="density-controls">
+                <label class="muted" for="thresholdSlider">Threshold</label>
+                <input id="thresholdSlider" type="range" min="1" max="100" value="10" />
+                <span class="chip" id="thresholdValue">10</span>
+              </div>
+            </div>
+            <div class="density-canvas-wrap">
+              <canvas id="densityCanvas" width="1600" height="320"></canvas>
+            </div>
+            <div class="alert-list" id="densityAlerts">
+              <div class="muted">No threshold alerts yet.</div>
+            </div>
+          </div>
         </div>
         <div class="card summary">
           <div class="section-title">
@@ -116,25 +135,6 @@
           <div class="metric" style="margin-top: 12px;">
             <div class="label">VLM Summary</div>
             <div class="muted" id="vlmSummary" style="margin-top: 6px;">The model’s natural-language video summary will appear here.</div>
-          </div>
-          <div class="metric density-card" style="margin-top: 12px;">
-            <div class="density-toolbar">
-              <div>
-                <div class="label">Density Curve</div>
-                <div class="muted" id="densityMeta">Scroll the curve and adjust the threshold.</div>
-              </div>
-              <div class="density-controls">
-                <label class="muted" for="thresholdSlider">Threshold</label>
-                <input id="thresholdSlider" type="range" min="1" max="100" value="10" />
-                <span class="chip" id="thresholdValue">10</span>
-              </div>
-            </div>
-            <div class="density-canvas-wrap">
-              <canvas id="densityCanvas" width="1600" height="320"></canvas>
-            </div>
-            <div class="alert-list" id="densityAlerts">
-              <div class="muted">No threshold alerts yet.</div>
-            </div>
           </div>
           <pre id="summaryPretty">No analysis run yet.</pre>
         </div>
